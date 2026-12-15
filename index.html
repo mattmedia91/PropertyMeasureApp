@@ -115,6 +115,11 @@
     .ai-detect-cursor {
       cursor: crosshair !important;
     }
+
+    /* High-Contrast Edge Clarity Filter for Aerial Imagery */
+    .imagery-clarity-boost .leaflet-tile-pane {
+      filter: contrast(1.24) saturate(1.12) brightness(1.04);
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 antialiased overflow-hidden h-screen w-screen flex flex-col">
@@ -255,7 +260,7 @@
             </h2>
             <span id="queue-completed-summary" class="text-[11px] font-mono text-slate-400">0 done</span>
           </div>
-          <div id="property-queue-list" class="max-h-36 overflow-y-auto space-y-1.5 pr-0.5">
+          <div id="property-queue-list" class="max-h-28 overflow-y-auto space-y-1.5 pr-0.5">
             <!-- Populated dynamically -->
           </div>
         </section>
@@ -367,8 +372,25 @@
     </aside>
 
     <!-- MAIN CANVAS: Full-Height Satellite Map & GIS Controls -->
-    <main class="flex-1 relative h-full w-full overflow-hidden">
+    <main id="map-workspace" class="flex-1 relative h-full w-full overflow-hidden">
       <div id="map" class="w-full h-full z-10"></div>
+
+      <!-- Quick 1-Click Aerial & Clarity Switcher Bar (Top-Center) -->
+      <div class="hidden md:flex items-center gap-1 bg-slate-900/95 border border-slate-700/80 rounded-xl p-1 shadow-xl backdrop-blur-md absolute top-3 left-14 z-20 text-[11px]">
+        <button type="button" id="quick-base-leafoff" onclick="switchBasemap('leafoff')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold transition">
+          Leaf-Off Winter (No Leaves)
+        </button>
+        <button type="button" id="quick-base-esri" onclick="switchBasemap('esri')" class="px-2.5 py-1 rounded-lg text-slate-300 hover:bg-slate-800 font-medium transition">
+          Esri Satellite
+        </button>
+        <button type="button" id="quick-base-usgs" onclick="switchBasemap('usgs')" class="px-2.5 py-1 rounded-lg text-slate-300 hover:bg-slate-800 font-medium transition">
+          USGS Ortho
+        </button>
+        <div class="h-4 w-px bg-slate-700 mx-0.5"></div>
+        <button type="button" id="btn-clarity-boost" onclick="toggleClarityBoost()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold transition" title="Boost edge contrast to see driveways & roofs clearly">
+          ✨ Sharpness: OFF
+        </button>
+      </div>
 
       <!-- Floating Top-Right AI Auto-Detect & Layer Controls -->
       <div class="absolute top-3 right-3 z-20 flex flex-col items-end gap-2 max-w-[calc(100vw-80px)]">
@@ -410,15 +432,37 @@
           <!-- Basemap Radio Switcher -->
           <div class="space-y-1.5">
             <span class="text-[11px] font-semibold text-slate-400">Aerial Basemap</span>
-            <label class="flex items-center justify-between p-2 rounded-lg bg-slate-950/70 border border-slate-800 cursor-pointer hover:border-slate-700">
+            <label class="flex items-center justify-between p-2 rounded-lg bg-slate-950/70 border border-emerald-500/40 cursor-pointer hover:border-emerald-400">
               <div class="flex items-center gap-2">
-                <input type="radio" name="basemap" value="esri" checked onchange="switchBasemap('esri')" class="accent-blue-500" />
+                <input type="radio" name="basemap" value="leafoff" checked onchange="switchBasemap('leafoff')" class="accent-emerald-500" />
                 <div>
-                  <div class="font-semibold text-slate-100">Esri World Imagery</div>
-                  <div class="text-[10px] text-slate-400">High-res global satellite (Default)</div>
+                  <div class="font-semibold text-slate-100">Leaf-Off Winter Ortho (1-ft)</div>
+                  <div class="text-[10px] text-slate-400">Bare-tree winter aerial (NJGIN + Esri fallback)</div>
                 </div>
               </div>
-              <span class="text-[10px] font-mono text-emerald-400">FREE</span>
+              <span class="text-[10px] font-mono text-emerald-400">NO LEAVES</span>
+            </label>
+
+            <label class="flex items-center justify-between p-2 rounded-lg bg-slate-950/70 border border-slate-800 cursor-pointer hover:border-slate-700">
+              <div class="flex items-center gap-2">
+                <input type="radio" name="basemap" value="esri" onchange="switchBasemap('esri')" class="accent-blue-500" />
+                <div>
+                  <div class="font-semibold text-slate-100">Esri World Imagery</div>
+                  <div class="text-[10px] text-slate-400">High-res global satellite</div>
+                </div>
+              </div>
+              <span class="text-[10px] font-mono text-blue-400">GLOBAL</span>
+            </label>
+
+            <label class="flex items-center justify-between p-2 rounded-lg bg-slate-950/70 border border-slate-800 cursor-pointer hover:border-slate-700">
+              <div class="flex items-center gap-2">
+                <input type="radio" name="basemap" value="usgs" onchange="switchBasemap('usgs')" class="accent-blue-500" />
+                <div>
+                  <div class="font-semibold text-slate-100">USGS National Map Ortho</div>
+                  <div class="text-[10px] text-slate-400">Public-domain US high-res orthoimagery</div>
+                </div>
+              </div>
+              <span class="text-[10px] font-mono text-cyan-400">USGS</span>
             </label>
 
             <label class="flex items-center justify-between p-2 rounded-lg bg-slate-950/70 border border-slate-800 cursor-pointer hover:border-slate-700">
@@ -436,6 +480,16 @@
           <!-- Overlays Checkboxes -->
           <div class="space-y-1.5 pt-1 border-t border-slate-800">
             <span class="text-[11px] font-semibold text-slate-400">Overlays</span>
+
+            <label class="flex items-center justify-between p-2 rounded-lg bg-slate-950/70 border border-slate-800 cursor-pointer">
+              <div class="flex items-center gap-2">
+                <input id="toggle-nj-parcels" type="checkbox" checked onchange="toggleNjParcelOverlay(this.checked)" class="accent-amber-500 rounded" />
+                <div>
+                  <div class="font-semibold text-slate-100">NJ Statewide Lot Lines</div>
+                  <div class="text-[10px] text-slate-400">Direct cached parcel boundaries (NJGIN)</div>
+                </div>
+              </div>
+            </label>
 
             <label class="flex items-center justify-between p-2 rounded-lg bg-slate-950/70 border border-slate-800 cursor-pointer">
               <div class="flex items-center gap-2">
@@ -734,33 +788,72 @@
         zoomControl: true
       });
 
-      // 1. Default High-Res Satellite Basemap: Esri World Imagery
+      // 1. Base Satellite Layer: Esri World Imagery (always active underneath so areas outside regional leaf-off never show blank tiles)
       state.basemaps.esri = L.tileLayer(
         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         {
-          attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, USDA FSA',
+          attribution: 'Tiles &copy; Esri, Maxar, Earthstar Geographics, NJGIN, USGS',
           maxNativeZoom: 19,
           maxZoom: 22,
-          crossOrigin: 'anonymous'
+          crossOrigin: 'anonymous',
+          zIndex: 1
         }
       ).addTo(state.map);
 
-      // 2. Alternate Aerial Basemap: USDA NAIP 0.6m Aerial Imagery
+      // 2. Leaf-Off Winter High-Res Orthophotography (1-ft resolution, bare trees so roofs & driveways are visible)
+      state.basemaps.leafoff = L.tileLayer(
+        'https://maps.nj.gov/arcgis/rest/services/Basemap/Orthos_Natural_2020_NJ_WM/MapServer/tile/{z}/{y}/{x}',
+        {
+          attribution: 'Leaf-Off Orthos &copy; NJ Office of GIS (NJGIN)',
+          maxNativeZoom: 21,
+          maxZoom: 22,
+          crossOrigin: 'anonymous',
+          zIndex: 2
+        }
+      ).addTo(state.map);
+
+      // 3. USGS National Map High-Res Orthoimagery
+      state.basemaps.usgs = L.tileLayer(
+        'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
+        {
+          attribution: 'Imagery &copy; USGS The National Map',
+          maxNativeZoom: 19,
+          maxZoom: 22,
+          crossOrigin: 'anonymous',
+          zIndex: 2
+        }
+      );
+
+      // 4. Alternate Aerial Basemap: USDA NAIP 0.6m Aerial Imagery
       state.basemaps.naip = new L.TileLayer.UsdaNaip('', {
         attribution: 'Imagery &copy; USDA-FPAC-BC-APFO NAIP (0.6m)',
         maxNativeZoom: 19,
         maxZoom: 22,
-        crossOrigin: 'anonymous'
+        crossOrigin: 'anonymous',
+        zIndex: 2
       });
 
-      // 3. Regrid Nationwide Parcel Boundaries Tile Layer
+      // 5. NJ Statewide Cached Parcel Boundaries Tile Layer (Crisp Lot Lines)
+      state.overlays.njParcels = L.tileLayer(
+        'https://maps.nj.gov/arcgis/rest/services/Basemap/Parcels_NJ_WM/MapServer/tile/{z}/{y}/{x}',
+        {
+          attribution: 'Parcels &copy; NJOGIS',
+          opacity: 0.85,
+          maxNativeZoom: 21,
+          maxZoom: 22,
+          zIndex: 5
+        }
+      ).addTo(state.map);
+
+      // 6. Regrid Nationwide Parcel Boundaries Tile Layer
       state.overlays.regrid = L.tileLayer(
         'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/Regrid_Nationwide_Parcel_Boundaries_v1/MapServer/tile/{z}/{y}/{x}',
         {
           attribution: 'Parcels &copy; Regrid',
           opacity: 0.75,
           maxNativeZoom: 19,
-          maxZoom: 22
+          maxZoom: 22,
+          zIndex: 6
         }
       ).addTo(state.map);
 
@@ -917,14 +1010,62 @@
 
     function switchBasemap(type) {
       if (!state.map) return;
-      if (type === 'naip') {
-        if (state.map.hasLayer(state.basemaps.esri)) state.map.removeLayer(state.basemaps.esri);
+      ['leafoff', 'usgs', 'naip'].forEach((key) => {
+        if (state.basemaps[key] && state.map.hasLayer(state.basemaps[key])) {
+          state.map.removeLayer(state.basemaps[key]);
+        }
+      });
+
+      // Keep Esri World Imagery at zIndex 1 as universal global fallback underneath regional layers
+      if (!state.map.hasLayer(state.basemaps.esri)) {
+        state.basemaps.esri.addTo(state.map);
+      }
+
+      if (type === 'leafoff') {
+        state.basemaps.leafoff.addTo(state.map);
+        showToast('Switched to Leaf-Off Winter Ortho (Trees bare — clear roofs & driveways)', 'success');
+      } else if (type === 'usgs') {
+        state.basemaps.usgs.addTo(state.map);
+        showToast('Switched to USGS National Map Ortho', 'info');
+      } else if (type === 'naip') {
         state.basemaps.naip.addTo(state.map);
         showToast('Switched to USDA NAIP (0.6m Aerial)', 'info');
       } else {
-        if (state.map.hasLayer(state.basemaps.naip)) state.map.removeLayer(state.basemaps.naip);
-        state.basemaps.esri.addTo(state.map);
         showToast('Switched to Esri World Imagery', 'info');
+      }
+
+      // Sync radio inputs & top quick-bar pill states
+      const radio = document.querySelector(`input[name="basemap"][value="${type}"]`);
+      if (radio) radio.checked = true;
+
+      ['leafoff', 'esri', 'usgs'].forEach((k) => {
+        const pill = document.getElementById(`quick-base-${k}`);
+        if (!pill) return;
+        if (k === type) {
+          pill.className = 'px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold transition';
+        } else {
+          pill.className = 'px-2.5 py-1 rounded-lg text-slate-300 hover:bg-slate-800 font-medium transition';
+        }
+      });
+    }
+
+    function toggleClarityBoost() {
+      const workspace = document.getElementById('map-workspace');
+      const btn = document.getElementById('btn-clarity-boost');
+      const active = workspace.classList.toggle('imagery-clarity-boost');
+      btn.textContent = active ? '✨ Sharpness: ON' : '✨ Sharpness: OFF';
+      btn.classList.toggle('bg-amber-600', active);
+      btn.classList.toggle('text-white', active);
+      btn.classList.toggle('bg-slate-800', !active);
+      btn.classList.toggle('text-amber-300', !active);
+    }
+
+    function toggleNjParcelOverlay(enabled) {
+      if (!state.map || !state.overlays.njParcels) return;
+      if (enabled) {
+        state.overlays.njParcels.addTo(state.map);
+      } else {
+        state.map.removeLayer(state.overlays.njParcels);
       }
     }
 
@@ -1127,135 +1268,135 @@
           `&outFields=*` +
           `&returnGeometry=true` +
           `&outSR=4326` +
-          `&f=geojson`;
-
-        const resp = await fetch(queryUrl);
-        if (!resp.ok) throw new Error(`ArcGIS HTTP ${resp.status}`);
-        const geojson = await resp.json();
-
-        if (!geojson.features || geojson.features.length === 0) {
-          showToast('No parcel polygon found at this point in selected ArcGIS layer.', 'warning');
-          return;
-        }
-
-        const parcelFeature = geojson.features[0];
-        const lotCat = getCategoryById('lot_sqft');
-
-        const toRemove = [];
-        state.drawnItems.eachLayer((l) => {
-          if (l._surfaceCategoryId === 'lot_sqft') toRemove.push(l);
-        });
-        toRemove.forEach((l) => state.drawnItems.removeLayer(l));
-
-        const geoLayer = L.geoJSON(parcelFeature, {
-          style: {
-            color: lotCat.color,
-            fillColor: lotCat.fillColor,
-            weight: 2.5,
-            fillOpacity: 0.08,
-            dashArray: lotCat.dashArray
-          }
-        });
-
-        geoLayer.eachLayer((polyLayer) => {
-          polyLayer._surfaceCategoryId = 'lot_sqft';
-          polyLayer._shapeUid = 'parcel_' + Date.now();
-          state.drawnItems.addLayer(polyLayer);
-          bindPolygonEvents(polyLayer);
-        });
-
-        syncMapLayersToActiveProperty();
-        state.map.fitBounds(geoLayer.getBounds(), { padding: [45, 45], maxZoom: 20 });
-
-        const computedLotSqFt = prop.lot_sqft;
-        showToast(`Parcel boundary loaded: ${formatNumber(computedLotSqFt)} sq ft (${(computedLotSqFt * SQ_FEET_TO_ACRES).toFixed(2)} ac)`, 'success');
-      } catch (err) {
-        console.warn('ArcGIS Parcel Query Error:', err);
-        showToast('County ArcGIS endpoint unreachable for this region. You can trace Lot Boundary manually.', 'warning');
-      }
-    }
-
-    /*************************************************************************
-     * 6. AUTOMATED SURFACE SEGMENTATION (FASTAPI SAM-GEO + BROWSER FALLBACK)
-     *************************************************************************/
-    function toggleAiDetectMode(forceState) {
-      if (!state.map) return;
-      state.aiDetectMode = typeof forceState === 'boolean' ? forceState : !state.aiDetectMode;
-      const btn = document.getElementById('btn-ai-detect');
-      const banner = document.getElementById('ai-mode-banner');
-      const ping = document.getElementById('ai-ping-ring');
-      const mapEl = document.getElementById('map');
-
-      if (state.aiDetectMode) {
-        if (state.map.pm) state.map.pm.disableDraw();
-        btn.classList.add('bg-purple-700', 'border-purple-400');
-        btn.classList.remove('bg-slate-900/95');
-        banner.classList.remove('hidden');
-        ping.classList.remove('hidden');
-        mapEl.classList.add('ai-detect-cursor');
-        document.getElementById('ai-active-surface-name').textContent = getCategoryById(state.activeCategoryId).label;
-      } else {
-        btn.classList.remove('bg-purple-700', 'border-purple-400');
-        btn.classList.add('bg-slate-900/95');
-        banner.classList.add('hidden');
-        ping.classList.add('hidden');
-        mapEl.classList.remove('ai-detect-cursor');
-      }
-    }
-
-    async function runAiSurfaceDetectionAtPoint(latlng) {
-      const cat = getCategoryById(state.activeCategoryId);
-      const bounds = state.map.getBounds();
-      const bbox = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
-      const samUrl = document.getElementById('sam-endpoint-url').value.trim() || 'http://localhost:8000/api/segment';
-
-      showToast(`Running AI segmentation for ${cat.label}...`, 'info');
-
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 3500);
-
-        const resp = await fetch(samUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            bbox: bbox,
-            point_prompt: [latlng.lng, latlng.lat],
-            point_label: 1,
-            zoom: Math.min(state.map.getZoom(), 19),
-            surface_category: cat.key
-          })
-        });
-        clearTimeout(timer);
-
-        if (!resp.ok) throw new Error(`SAM-Geo API HTTP ${resp.status}`);
-        const featureCollection = await resp.json();
-
-        if (featureCollection && featureCollection.features && featureCollection.features.length > 0) {
-          addGeoJsonFeaturesToActiveProperty(featureCollection, cat);
-          toggleAiDetectMode(false);
-          showToast(`SAM-Geo segmented ${cat.label}! Review & adjust vertices if needed.`, 'success');
-          return;
-        }
-      } catch (err) {
-        console.info('Local SAM-Geo service offline; executing client-side smart region segmentation fallback.', err);
-      }
-
-      const fallbackFeature = generateSmartClientSegment(latlng, cat);
+      const fallbackFeature = await generateSmartClientSegment(latlng, cat);
       addGeoJsonFeaturesToActiveProperty({ type: 'FeatureCollection', features: [fallbackFeature] }, cat);
       toggleAiDetectMode(false);
-      showToast(`AI Smart-Segmented ${cat.label} (Browser Preview). Drag vertices to refine.`, 'success');
+      showToast(`AI Smart-Traced ${cat.label}! Drag any corner dot to fine-tune.`, 'success');
     }
 
-    function generateSmartClientSegment(latlng, cat) {
+    /**
+     * Pixel-Aware Client-Side Surface Tracer:
+     * Samples the visible satellite tile canvas around the user's click point,
+     * grows a region of matching surface color (e.g. gray asphalt, dark shingles,
+     * green grass), and converts the outer boundary into a simplified GeoJSON polygon.
+     */
+    async function generateSmartClientSegment(latlng, cat) {
+      try {
+        const size = 180;
+        const half = size / 2;
+        const clickPt = state.map.latLngToContainerPoint(latlng);
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+        // Composite visible CORS-enabled satellite tiles onto our local analysis canvas
+        const mapRect = state.map.getContainer().getBoundingClientRect();
+        const tileImgs = state.map.getContainer().querySelectorAll('.leaflet-tile-pane img');
+        let drewAny = false;
+
+        tileImgs.forEach((img) => {
+          if (!img.complete || img.naturalWidth === 0) return;
+          const r = img.getBoundingClientRect();
+          const dx = (r.left - mapRect.left) - (clickPt.x - half);
+          const dy = (r.top - mapRect.top) - (clickPt.y - half);
+          if (dx + r.width < 0 || dy + r.height < 0 || dx > size || dy > size) return;
+          try {
+            ctx.drawImage(img, dx, dy, r.width, r.height);
+            drewAny = true;
+          } catch (_) {}
+        });
+
+        if (drewAny) {
+          const imgData = ctx.getImageData(0, 0, size, size).data;
+          const seedIdx = (half * size + half) * 4;
+          const sr = imgData[seedIdx];
+          const sg = imgData[seedIdx + 1];
+          const sb = imgData[seedIdx + 2];
+
+          const toleranceByCat = {
+            roof_sqft: 34,
+            driveway_sqft: 32,
+            walkway_sqft: 28,
+            grass_sqft: 42,
+            lot_sqft: 55
+          };
+          const tol = toleranceByCat[cat.id] || 34;
+
+          const visited = new Uint8Array(size * size);
+          const queue = new Int32Array(size * size);
+          let head = 0;
+          let tail = 0;
+
+          const startPos = half * size + half;
+          visited[startPos] = 1;
+          queue[tail++] = startPos;
+
+          while (head < tail && tail < 14000) {
+            const pos = queue[head++];
+            const x = pos % size;
+            const y = (pos - x) / size;
+
+            const neighbors = [
+              y > 1 ? pos - size : -1,
+              y < size - 2 ? pos + size : -1,
+              x > 1 ? pos - 1 : -1,
+              x < size - 2 ? pos + 1 : -1
+            ];
+
+            for (let i = 0; i < 4; i++) {
+              const nPos = neighbors[i];
+              if (nPos < 0 || visited[nPos]) continue;
+              const idx = nPos * 4;
+              const dr = imgData[idx] - sr;
+              const dg = imgData[idx + 1] - sg;
+              const db = imgData[idx + 2] - sb;
+              const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+              if (dist <= tol) {
+                visited[nPos] = 1;
+                queue[tail++] = nPos;
+              }
+            }
+          }
+
+          // Extract outer boundary points of the segmented region via angular ray-cast
+          if (tail >= 35) {
+            const steps = 36;
+            const ringCoords = [];
+            for (let s = 0; s < steps; s++) {
+              const theta = (s / steps) * Math.PI * 2;
+              const cosT = Math.cos(theta);
+              const sinT = Math.sin(theta);
+              let maxR = 6;
+              for (let r = 6; r < half - 2; r++) {
+                const px = Math.round(half + cosT * r);
+                const py = Math.round(half + sinT * r);
+                if (visited[py * size + px]) {
+                  maxR = r;
+                }
+              }
+              const containerX = (clickPt.x - half) + (half + cosT * maxR);
+              const containerY = (clickPt.y - half) + (half + sinT * maxR);
+              const ll = state.map.containerPointToLatLng([containerX, containerY]);
+              ringCoords.push([ll.lng, ll.lat]);
+            }
+            ringCoords.push(ringCoords[0]);
+            const rawPoly = turf.polygon([ringCoords]);
+            return turf.simplify(rawPoly, { tolerance: 0.000004, highQuality: true });
+          }
+        }
+      } catch (err) {
+        console.warn('Pixel tracer fallback to geometric template:', err);
+      }
+
+      // Geometric fallback if cross-origin pixels are unavailable
       const center = turf.point([latlng.lng, latlng.lat]);
       const dimensionsByType = {
-        roof_sqft: { w: 0.0085, h: 0.0065, angle: 12 },
-        driveway_sqft: { w: 0.0042, h: 0.011, angle: 12 },
-        walkway_sqft: { w: 0.0014, h: 0.0075, angle: 12 },
-        grass_sqft: { w: 0.014, h: 0.012, angle: 12 },
-        lot_sqft: { w: 0.024, h: 0.022, angle: 0 }
+        roof_sqft: { w: 0.0075, h: 0.0055, angle: 12 },
+        driveway_sqft: { w: 0.0035, h: 0.0095, angle: 12 },
+        walkway_sqft: { w: 0.0014, h: 0.0065, angle: 12 },
+        grass_sqft: { w: 0.012, h: 0.010, angle: 12 },
+        lot_sqft: { w: 0.022, h: 0.020, angle: 0 }
       };
       const dim = dimensionsByType[cat.id] || dimensionsByType.roof_sqft;
 
