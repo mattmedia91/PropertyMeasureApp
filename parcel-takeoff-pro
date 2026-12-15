@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Property Surface Area Takeoff</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.css" />
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; display: flex; height: 100vh; background: #0f172a; color: #e2e8f0; }
+    #sidebar { width: 360px; padding: 16px; overflow-y: auto; border-right: 1px solid #334155; display: flex; flex-direction: column; gap: 12px; }
+    #map { flex: 1; height: 100%; }
+    h2 { margin: 0; font-size: 16px; color: #f8fafc; }
+    label { font-size: 12px; color: #94a3b8; display: block; margin-bottom: 4px; }
+    input, select, button { width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-size: 13px; }
+    button { cursor: pointer; background: #2563eb; border: none; font-weight: 600; }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #334155; }
+    button.secondary:hover { background: #475569; }
+    .row { display: flex; gap: 8px; }
+    .card { background: #1e293b; padding: 10px; border-radius: 8px; border: 1px solid #334155; }
+    .stat { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; border-bottom: 1px solid #334155; }
+    .stat:last-child { border-bottom: none; }
+    .cat-btn { padding: 6px; font-size: 12px; border: 2px solid transparent; }
+    .cat-btn.active { border-color: #facc15; }
+    #status { font-size: 12px; color: #38bdf8; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <div id="sidebar">
+    <h2>Property Area Takeoff</h2>
+
+    <div class="card">
+      <label>Google Apps Script Web App URL</label>
+      <div class="row">
+        <input id="gasUrl" placeholder="[suspicious link removed]" />
+        <button style="width:auto" onclick="loadSheet()">Load</button>
+      </div>
+      <label style="margin-top:8px">Pick Address from Sheet</label>
+      <select id="sheetSelect" onchange="selectSheetRow()"><option value="">-- Load sheet first --</option></select>
+    </div>
+
+    <div class="card">
+      <label>Or Search Custom Address (1 at a time)</label>
+      <div class="row">
+        <input id="customAddr" placeholder="65 Upper Lake Dr, Wantage, NJ 07461" />
+        <button style="width:auto" onclick="locateAddress(document.getElementById('customAddr').value)">Go</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <label>Active Surface Category (Draw on Map)</label>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="cat-btn active" style="flex:1 1 45%;background:#475569" onclick="setCat('driveway', '#334155', this)">Asphalt Driveway</button>
+        <button class="cat-btn" style="flex:1 1 45%;background:#166534" onclick="setCat('grass', '#22c55e', this)">Grass / Lawn</button>
+        <button class="cat-btn" style="flex:1 1 45%;background:#92400e" onclick="setCat('walkway', '#f59e0b', this)">Walkway</button>
+        <button class="cat-btn" style="flex:1 1 45%;background:#991b1b" onclick="setCat('roof', '#ef4444', this)">Roof</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="stat"><span>Lot Area (Parcel)</span><strong id="lot_sqft">0 sq ft</strong></div>
+      <div class="stat"><span>Asphalt Driveway</span><strong id="driveway_sqft">0 sq ft</strong></div>
+      <div class="stat"><span>Grass / Lawn</span><strong id="grass_sqft">0 sq ft</strong></div>
+      <div class="stat"><span>Walkway</span><strong id="walkway_sqft">0 sq ft</strong></div>
+      <div class="stat"><span>Roof</span><strong id="roof_sqft">0 sq ft</strong></div>
+    </div>
+
+    <div class="row">
+      <button onclick="saveToSheet()">Save & Sync to Sheet</button>
+      <button class="secondary" onclick="exportCSV()">CSV</button>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.min.js"></script>
+  <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+  <script>
+    const SQM_TO_SQFT = 10.7639104;
+    let sheetRows = [], activeRowId = null, activeAddress = "", activeCat = "driveway", activeColor = "#334155";
+    const totals = { lot: 0, driveway: 0, grass: 0, walkway: 0, roof: 0 };
+
+    // 1. Map & Layers (Esri World Imagery + Leaf-Off Wayback + Regrid Lot Lines)
+    const esriSat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 21, attribution: "Esri" });
+    const leafOffWayback = L.tileLayer("https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/41468/{z}/{y}/{x}", { maxZoom: 21, attribution: "Esri Wayback (Leaf-Off)" });
+    const regridLots = L.tileLayer("https://tiles.arcgis.com/tiles/KzeiCaQsMoeCfoCq/arcgis/rest/services/Regrid_Nationwide_Parcel_Boundaries_v1/MapServer/tile/{z}/{y}/{x}", { maxZoom: 21, opacity: 0.7 });
+
+    const map = L.map("map", { center: [41.215, -74.63], zoom: 18, layers: [esriSat, regridLots] });
+    L.control.layers({ "Esri Satellite": esriSat, "Leaf-Off (Wayback)": leafOffWayback }, { "Regrid Lot Lines": regridLots }).addTo(map);
+
+    const parcelLayer = L.geoJSON(null, { style: { color: "#facc15", weight: 2, fillOpacity: 0.05 } }).addTo(map);
+    const drawnGroup = L.featureGroup().addTo(map);
+
+    // 2. Leaflet-Geoman Drawing & Cut Tools
+    map.pm.addControls({ position: "topleft", drawMarker: false, drawCircleMarker: false, drawPolyline: false, drawCircle: false, drawText: false });
+    map.pm.setGlobalOptions({ layerGroup: drawnGroup, snappable: true });
+
+    map.on("pm:create", (e) => {
+      e.layer.surfaceCat = activeCat;
+      e.layer.setStyle({ color: activeColor, fillColor: activeColor, fillOpacity: 0.35 });
+      e.layer.on("pm:edit pm:cut", recalcAll);
+      recalcAll();
+    });
+    map.on("pm:remove", recalcAll);
+    map.on("pm:cut", recalcAll);
+
+    function setCat(cat, color, btn) {
+      activeCat = cat; activeColor = color;
+      document.querySelectorAll(".cat-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      map.pm.setPathOptions({ color, fillColor: color, fillOpacity: 0.35 });
+    }
+
+    function recalcAll() {
+      totals.driveway = totals.grass = totals.walkway = totals.roof = 0;
+      drawnGroup.eachLayer((layer) => {
+        if (layer.toGeoJSON && layer.surfaceCat) {
+          const sqft = turf.area(layer.toGeoJSON()) * SQM_TO_SQFT;
+          totals[layer.surfaceCat] += sqft;
+        }
+      });
+      ["lot", "driveway", "grass", "walkway", "roof"].forEach(k => {
+        document.getElementById(k + "_sqft").textContent = Math.round(totals[k]).toLocaleString() + " sq ft";
+      });
+    }
+
+    function setStatus(msg) { document.getElementById("status").textContent = msg; }
+
+    // 3. Google Sheets Load & Sync
+    async function loadSheet() {
+      const url = document.getElementById("gasUrl").value.trim();
+      if (!url) return setStatus("Paste your Apps Script Web App URL first.");
+      setStatus("Loading Google Sheet...");
+      const res = await fetch(url);
+      const data = await res.json();
+      sheetRows = data.rows || [];
+      const sel = document.getElementById("sheetSelect");
+      sel.innerHTML = '<option value="">-- Select a property --</option>' +
+        sheetRows.map((r, i) => `<option value="${i}">${r.address} (${r.status || "Pending"})</option>`).join("");
+      setStatus(`Loaded ${sheetRows.length} rows.`);
+    }
+
+    function selectSheetRow() {
+      const idx = document.getElementById("sheetSelect").value;
+      if (idx === "") return;
+      const row = sheetRows[idx];
+      activeRowId = row.row_id;
+      locateAddress(row.address);
+    }
+
+    // 4. Single-Address Geocode + NJ Parcel Boundary Fetch
+    async function locateAddress(address) {
+      if (!address) return;
+      activeAddress = address.trim();
+      setStatus("Geocoding address...");
+      const gas = document.getElementById("gasUrl").value.trim();
+      const geoUrl = gas
+        ? `${gas}?action=geocode&address=${encodeURIComponent(activeAddress)}`
+        : `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(activeAddress)}&benchmark=Public_AR_Current&format=json`;
+
+      const geoData = await (await fetch(geoUrl)).json();
+      const match = geoData?.result?.addressMatches?.;
+      if (!match) return setStatus("Address not found in Census Geocoder.");
+
+      const { x: lng, y: lat } = match.coordinates;
+      map.setView([lat, lng], 19);
+      setStatus("Fetching parcel lot lines...");
+
+      const geomParam = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
+      const parcelUrl = gas
+        ? `${gas}?action=parcel&lat=${lat}&lng=${lng}`
+        : `[suspicious link removed]{geomParam}&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=PAMS_PIN,MUN_NAME,PCLBLOCK,PCLLOT,PROP_LOC,CALC_ACRE&f=geojson`;
+
+      const parcelGeo = await (await fetch(parcelUrl)).json();
+      parcelLayer.clearLayers();
+      if (parcelGeo?.features?.length) {
+        parcelLayer.addData(parcelGeo);
+        const props = parcelGeo.features.properties;
+        totals.lot = props.CALC_ACRE ? props.CALC_ACRE * 43560 : turf.area(parcelGeo.features) * SQM_TO_SQFT;
+        recalcAll();
+        setStatus(`Loaded Block ${props.PCLBLOCK || "-"} Lot ${props.PCLLOT || "-"} (${props.MUN_NAME || ""})`);
+      } else {
+        setStatus("Zoomed to address (no NJ parcel polygon returned; Regrid tiles active).");
+      }
+    }
+
+    async function saveToSheet() {
+      const url = document.getElementById("gasUrl").value.trim();
+      if (!url || !activeAddress) return setStatus("Load a sheet URL and active address first.");
+      setStatus("Saving to Google Sheet...");
+      await fetch(url, {
+        method: "POST",
+        body: JSON.stringify({
+          row_id: activeRowId,
+          address: activeAddress,
+          lot_sqft: Math.round(totals.lot),
+          driveway_sqft: Math.round(totals.driveway),
+          grass_sqft: Math.round(totals.grass),
+          walkway_sqft: Math.round(totals.walkway),
+          roof_sqft: Math.round(totals.roof),
+          status: "Measured"
+        })
+      });
+      setStatus("Saved to Google Sheet!");
+    }
+
+    function exportCSV() {
+      const csv = "address,lot_sqft,driveway_sqft,grass_sqft,walkway_sqft,roof_sqft\n" +
+        `"${activeAddress}",${Math.round(totals.lot)},${Math.round(totals.driveway)},${Math.round(totals.grass)},${Math.round(totals.walkway)},${Math.round(totals.roof)}`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      a.download = "property_takeoff.csv";
+      a.click();
+    }
+  </script>
+</body>
+</html>
