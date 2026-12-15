@@ -1268,6 +1268,142 @@
           `&outFields=*` +
           `&returnGeometry=true` +
           `&outSR=4326` +
+          `&f=json`;
+
+        const resp = await fetch(queryUrl);
+        if (!resp.ok) throw new Error(`ArcGIS HTTP ${resp.status}`);
+        const data = await resp.json();
+
+        if (data.error) {
+          throw new Error(data.error.message || 'ArcGIS FeatureServer query error');
+        }
+
+        const features = data.features || [];
+        if (features.length === 0) {
+          showToast('No parcel polygon found at this point. Try another County ArcGIS endpoint in Layers.', 'warning');
+          return;
+        }
+
+        // Convert Esri JSON polygon rings (or GeoJSON geometry) into standard GeoJSON Feature
+        const firstFeat = features[0];
+        let parcelGeoJson = null;
+
+        if (firstFeat.geometry && Array.isArray(firstFeat.geometry.rings)) {
+          parcelGeoJson = {
+            type: 'Feature',
+            properties: firstFeat.attributes || {},
+            geometry: {
+              type: 'Polygon',
+              coordinates: firstFeat.geometry.rings
+            }
+          };
+        } else if (firstFeat.type === 'Feature' && firstFeat.geometry) {
+          parcelGeoJson = firstFeat;
+        }
+
+        if (!parcelGeoJson) {
+          showToast('Parcel returned without valid polygon geometry.', 'warning');
+          return;
+        }
+
+        // Remove any previous Lot Boundary polygons for this property before adding fetched parcel
+        const lotCat = getCategoryById('lot_sqft');
+        const toRemove = [];
+        state.drawnItems.eachLayer((l) => {
+          if (l._surfaceCategoryId === 'lot_sqft') toRemove.push(l);
+        });
+        toRemove.forEach((l) => state.drawnItems.removeLayer(l));
+
+        addGeoJsonFeaturesToActiveProperty({ type: 'FeatureCollection', features: [parcelGeoJson] }, lotCat);
+
+        // Zoom map to fit the fetched parcel boundary
+        const bounds = L.geoJSON(parcelGeoJson).getBounds();
+        if (bounds.isValid()) {
+          state.map.fitBounds(bounds, { padding: [40, 40], maxZoom: 20 });
+        }
+
+        showToast(`Fetched Lot Boundary: ${formatNumber(prop.lot_sqft)} sq ft`, 'success');
+      } catch (err) {
+        console.error('Parcel fetch error:', err);
+        showToast(`Lot lookup failed: ${err.message}`, 'error');
+      }
+    }
+
+    /*************************************************************************
+     * 6. AI SURFACE AUTO-DETECTION (SAM-GEO FASTAPI + SMART PIXEL TRACER)
+     *************************************************************************/
+    function toggleAiDetectMode(forceState) {
+      state.aiDetectMode = typeof forceState === 'boolean' ? forceState : !state.aiDetectMode;
+
+      const btn = document.getElementById('btn-ai-detect');
+      const label = document.getElementById('btn-ai-detect-label');
+      const ping = document.getElementById('ai-ping-ring');
+      const banner = document.getElementById('ai-mode-banner');
+      const mapEl = document.getElementById('map');
+
+      if (state.aiDetectMode) {
+        if (state.map && state.map.pm) {
+          state.map.pm.disableDraw();
+          state.map.pm.disableGlobalEditMode();
+        }
+        const cat = getCategoryById(state.activeCategoryId);
+        document.getElementById('ai-active-surface-name').textContent = cat.label;
+        label.textContent = 'Click Surface on Map...';
+        btn.classList.add('bg-purple-700', 'border-purple-400');
+        ping.classList.remove('hidden');
+        banner.classList.remove('hidden');
+        mapEl.classList.add('ai-detect-cursor');
+      } else {
+        label.textContent = 'Auto-Detect Surface (AI)';
+        btn.classList.remove('bg-purple-700', 'border-purple-400');
+        ping.classList.add('hidden');
+        banner.classList.add('hidden');
+        mapEl.classList.remove('ai-detect-cursor');
+      }
+    }
+
+    async function runAiSurfaceDetectionAtPoint(latlng) {
+      const cat = getCategoryById(state.activeCategoryId);
+      const samEndpoint = (document.getElementById('sam-endpoint-url')?.value || '').trim();
+      showToast(`AI detecting ${cat.label} at clicked point...`, 'info');
+
+      // 1. Try optional local/remote SAM-Geo FastAPI service first
+      if (samEndpoint) {
+        try {
+          const b = state.map.getBounds();
+          const payload = {
+            bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
+            point_prompt: [latlng.lng, latlng.lat],
+            point_label: 1,
+            zoom: Math.min(state.map.getZoom(), 20),
+            surface_category: cat.key
+          };
+
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 3500);
+          const resp = await fetch(samEndpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+
+          if (resp.ok) {
+            const fc = await resp.json();
+            if (fc && Array.isArray(fc.features) && fc.features.length > 0) {
+              addGeoJsonFeaturesToActiveProperty(fc, cat);
+              toggleAiDetectMode(false);
+              showToast(`SAM-Geo segmented ${cat.label}!`, 'success');
+              return;
+            }
+          }
+        } catch (_) {
+          // SAM-Geo offline — fall through cleanly to browser pixel-aware tracer
+        }
+      }
+
+      // 2. Client-side pixel-aware region growing fallback
       const fallbackFeature = await generateSmartClientSegment(latlng, cat);
       addGeoJsonFeaturesToActiveProperty({ type: 'FeatureCollection', features: [fallbackFeature] }, cat);
       toggleAiDetectMode(false);
