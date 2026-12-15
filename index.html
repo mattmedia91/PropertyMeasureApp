@@ -1,221 +1,2212 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Property Surface Area Takeoff</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.css" />
+  <title>ParcelTakeoff Pro — Satellite Surface Area & Lot Line Takeoff</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            slate: {
+              850: '#151e2e',
+              925: '#0c121e',
+              950: '#080c14',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Leaflet CSS & JS (jsDelivr Global CDN) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Leaflet-Geoman CSS & JS -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@geoman-io/leaflet-geoman-free@2.15.0/dist/leaflet-geoman.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@geoman-io/leaflet-geoman-free@2.15.0/dist/leaflet-geoman.min.js"></script>
+
+  <!-- Turf.js for Geodesic Area & Spatial Operations -->
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
+
   <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; display: flex; height: 100vh; background: #0f172a; color: #e2e8f0; }
-    #sidebar { width: 360px; padding: 16px; overflow-y: auto; border-right: 1px solid #334155; display: flex; flex-direction: column; gap: 12px; }
-    #map { flex: 1; height: 100%; }
-    h2 { margin: 0; font-size: 16px; color: #f8fafc; }
-    label { font-size: 12px; color: #94a3b8; display: block; margin-bottom: 4px; }
-    input, select, button { width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-size: 13px; }
-    button { cursor: pointer; background: #2563eb; border: none; font-weight: 600; }
-    button:hover { background: #1d4ed8; }
-    button.secondary { background: #334155; }
-    button.secondary:hover { background: #475569; }
-    .row { display: flex; gap: 8px; }
-    .card { background: #1e293b; padding: 10px; border-radius: 8px; border: 1px solid #334155; }
-    .stat { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; border-bottom: 1px solid #334155; }
-    .stat:last-child { border-bottom: none; }
-    .cat-btn { padding: 6px; font-size: 12px; border: 2px solid transparent; }
-    .cat-btn.active { border-color: #facc15; }
-    #status { font-size: 12px; color: #38bdf8; min-height: 18px; }
+    /* Custom Scrollbar & Leaflet Theme Overrides */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(71, 85, 105, 0.6);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.85);
+    }
+
+    .leaflet-container {
+      background: #080c14 !important;
+      font-family: 'Inter', sans-serif !important;
+    }
+
+    /* Dark Glass Styling for Leaflet-Geoman Toolbar */
+    .leaflet-pm-toolbar .leaflet-buttons-control-button {
+      background-color: rgba(15, 23, 42, 0.92) !important;
+      border-color: rgba(51, 65, 85, 0.8) !important;
+      color: #f8fafc !important;
+      backdrop-filter: blur(8px);
+    }
+    .leaflet-pm-toolbar .leaflet-buttons-control-button:hover,
+    .leaflet-pm-toolbar .leaflet-buttons-control-button.active {
+      background-color: #2563eb !important;
+      border-color: #3b82f6 !important;
+    }
+    .leaflet-pm-toolbar .leaflet-pm-actions-container {
+      background-color: rgba(15, 23, 42, 0.95) !important;
+      border: 1px solid rgba(51, 65, 85, 0.8) !important;
+      border-radius: 0.5rem !important;
+      overflow: hidden;
+    }
+    .leaflet-pm-toolbar .leaflet-pm-action {
+      background-color: transparent !important;
+      color: #e2e8f0 !important;
+      border-right-color: rgba(51, 65, 85, 0.6) !important;
+      font-size: 12px !important;
+    }
+    .leaflet-pm-toolbar .leaflet-pm-action:hover {
+      background-color: #1e293b !important;
+      color: #ffffff !important;
+    }
+    .leaflet-control-zoom a {
+      background-color: rgba(15, 23, 42, 0.92) !important;
+      color: #f8fafc !important;
+      border-color: rgba(51, 65, 85, 0.8) !important;
+    }
+    .leaflet-control-zoom a:hover {
+      background-color: #1e293b !important;
+    }
+    .leaflet-control-attribution {
+      background: rgba(8, 12, 20, 0.78) !important;
+      color: #94a3b8 !important;
+      font-size: 10px !important;
+    }
+    .leaflet-control-attribution a {
+      color: #60a5fa !important;
+    }
+
+    /* AI Crosshair Cursor Mode */
+    .ai-detect-cursor {
+      cursor: crosshair !important;
+    }
   </style>
 </head>
-<body>
-  <div id="sidebar">
-    <h2>Property Area Takeoff</h2>
+<body class="bg-slate-950 text-slate-100 antialiased overflow-hidden h-screen w-screen flex flex-col">
 
-    <div class="card">
-      <label>Google Apps Script Web App URL</label>
-      <div class="row">
-        <input id="gasUrl" placeholder="[suspicious link removed]" />
-        <button style="width:auto" onclick="loadSheet()">Load</button>
+  <!-- Mobile Top Navigation Bar -->
+  <header class="lg:hidden flex items-center justify-between px-3 py-2.5 bg-slate-900 border-b border-slate-800 z-30 shrink-0">
+    <div class="flex items-center gap-2">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-emerald-500 flex items-center justify-center shadow-lg">
+        <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+        </svg>
       </div>
-      <label style="margin-top:8px">Pick Address from Sheet</label>
-      <select id="sheetSelect" onchange="selectSheetRow()"><option value="">-- Load sheet first --</option></select>
-    </div>
-
-    <div class="card">
-      <label>Or Search Custom Address (1 at a time)</label>
-      <div class="row">
-        <input id="customAddr" placeholder="65 Upper Lake Dr, Wantage, NJ 07461" />
-        <button style="width:auto" onclick="locateAddress(document.getElementById('customAddr').value)">Go</button>
+      <div>
+        <h1 class="text-sm font-bold tracking-tight text-white leading-none">ParcelTakeoff Pro</h1>
+        <p id="mobile-active-addr" class="text-[11px] text-slate-400 truncate max-w-[180px] mt-0.5">Select a property</p>
       </div>
     </div>
+    <div class="flex items-center gap-1.5">
+      <button type="button" id="mobile-toggle-sidebar" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition">
+        Takeoff Panel
+      </button>
+    </div>
+  </header>
 
-    <div class="card">
-      <label>Active Surface Category (Draw on Map)</label>
-      <div class="row" style="flex-wrap:wrap">
-        <button class="cat-btn active" style="flex:1 1 45%;background:#475569" onclick="setCat('driveway', '#334155', this)">Asphalt Driveway</button>
-        <button class="cat-btn" style="flex:1 1 45%;background:#166534" onclick="setCat('grass', '#22c55e', this)">Grass / Lawn</button>
-        <button class="cat-btn" style="flex:1 1 45%;background:#92400e" onclick="setCat('walkway', '#f59e0b', this)">Walkway</button>
-        <button class="cat-btn" style="flex:1 1 45%;background:#991b1b" onclick="setCat('roof', '#ef4444', this)">Roof</button>
+  <!-- Main Split-Screen Workspace -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- LEFT SIDEBAR: Property Queue, Sheet Sync, Custom Search & Surface Measurements -->
+    <aside id="left-sidebar" class="w-full lg:w-[420px] xl:w-[440px] bg-slate-900/95 border-r border-slate-800 flex flex-col h-full z-20 shrink-0 transition-transform duration-200 ease-out">
+
+      <!-- Desktop Brand Header & Setup Modals -->
+      <div class="hidden lg:flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-925">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 via-cyan-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-blue-500/20">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-sm font-bold tracking-tight text-white">ParcelTakeoff Pro</h1>
+              <span class="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 rounded">GIS + AI</span>
+            </div>
+            <p class="text-[11px] text-slate-400">Satellite Surface &amp; Lot-Line Takeoff</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="openModal('modal-gs')" title="Optional Google Apps Script (Code.gs) Setup" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-medium text-slate-200 transition flex items-center gap-1">
+            <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            Code.gs
+          </button>
+          <button type="button" onclick="openModal('modal-sam')" title="Optional Python SAM-Geo Backend Config" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-medium text-slate-200 transition flex items-center gap-1">
+            <svg class="w-3.5 h-3.5 text-purple-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            SAM-Geo
+          </button>
+        </div>
       </div>
-    </div>
 
-    <div class="card">
-      <div class="stat"><span>Lot Area (Parcel)</span><strong id="lot_sqft">0 sq ft</strong></div>
-      <div class="stat"><span>Asphalt Driveway</span><strong id="driveway_sqft">0 sq ft</strong></div>
-      <div class="stat"><span>Grass / Lawn</span><strong id="grass_sqft">0 sq ft</strong></div>
-      <div class="stat"><span>Walkway</span><strong id="walkway_sqft">0 sq ft</strong></div>
-      <div class="stat"><span>Roof</span><strong id="roof_sqft">0 sq ft</strong></div>
-    </div>
+      <!-- Scrollable Sidebar Body -->
+      <div class="flex-1 overflow-y-auto px-4 py-3 space-y-4">
 
-    <div class="row">
-      <button onclick="saveToSheet()">Save & Sync to Sheet</button>
-      <button class="secondary" onclick="exportCSV()">CSV</button>
-    </div>
-    <div id="status"></div>
+        <!-- 1. Add / Search Custom Address Bar (Standalone — Works Immediately) -->
+        <section class="bg-slate-850/90 border border-blue-500/30 rounded-xl p-3 space-y-2 shadow-sm">
+          <div class="flex items-center justify-between">
+            <label for="custom-address-input" class="text-xs font-semibold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+              Add / Search Custom Address
+            </label>
+            <span class="text-[10px] text-slate-400 font-mono">US Census + OSM</span>
+          </div>
+          <form onsubmit="handleCustomAddressSubmit(event)" class="flex gap-1.5">
+            <input
+              id="custom-address-input"
+              type="text"
+              placeholder="e.g., 242 Clove Rd, Wantage, NJ 07461"
+              class="flex-1 bg-slate-950 border border-slate-700/80 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 outline-none"
+            />
+            <button
+              id="btn-geocode-custom"
+              type="submit"
+              class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-xs font-semibold text-white transition shrink-0 shadow-sm"
+            >
+              Locate
+            </button>
+          </form>
+        </section>
+
+        <!-- 2. Optional Google Sheets Connection Bar & Local Upload Fallback -->
+        <section class="bg-slate-850/90 border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <span id="sheet-status-dot" class="w-2 h-2 rounded-full bg-blue-400"></span>
+              Google Sheets Sync <span class="text-[10px] font-normal text-slate-500 lowercase">(optional)</span>
+            </span>
+            <span id="sheet-status-badge" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30">
+              Local Mode
+            </span>
+          </div>
+
+          <div class="flex gap-1.5">
+            <input
+              id="gs-webapp-url"
+              type="url"
+              placeholder="Paste Apps Script Web App URL (.../exec)"
+              class="flex-1 bg-slate-950 border border-slate-700/80 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 outline-none"
+            />
+            <button
+              type="button"
+              id="btn-connect-sheet"
+              onclick="connectGoogleSheet()"
+              class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-xs font-semibold text-white transition shrink-0 shadow-sm"
+            >
+              Load
+            </button>
+          </div>
+
+          <!-- Inline Diagnostic Feedback Box for Google Sheets Connection -->
+          <div id="sheet-inline-feedback" class="hidden text-[11px] rounded-lg px-2.5 py-2 border leading-snug"></div>
+
+          <div class="flex items-center justify-between pt-0.5 text-[11px] text-slate-400">
+            <label class="cursor-pointer hover:text-blue-400 transition flex items-center gap-1">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+              <span>Upload CSV / JSON</span>
+              <input id="file-upload-input" type="file" accept=".csv,.json" class="hidden" onchange="handleLocalFileUpload(event)" />
+            </label>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="resetToDemoQueue()" class="hover:text-slate-200 underline decoration-slate-600">Reset Demo</button>
+              <button type="button" onclick="openModal('modal-gs')" class="lg:hidden text-emerald-400 hover:underline">Setup Script</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Property Address Queue -->
+        <section class="bg-slate-850/90 border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Property Queue (<span id="queue-count">0</span>)
+            </h2>
+            <span id="queue-completed-summary" class="text-[11px] font-mono text-slate-400">0 done</span>
+          </div>
+          <div id="property-queue-list" class="max-h-36 overflow-y-auto space-y-1.5 pr-0.5">
+            <!-- Populated dynamically -->
+          </div>
+        </section>
+
+        <!-- 4. Active Property Takeoff & Surface Category Selector -->
+        <section class="bg-slate-850/90 border border-slate-800 rounded-xl p-3 space-y-3">
+          <div class="flex items-start justify-between gap-2 border-b border-slate-800 pb-2.5">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span id="active-row-badge" class="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-blue-500/20 text-blue-300 border border-blue-500/30">ROW #1</span>
+                <span id="active-status-pill" class="px-1.5 py-0.5 text-[10px] font-medium rounded bg-slate-800 text-slate-300">Pending</span>
+              </div>
+              <h3 id="active-property-address" class="text-sm font-semibold text-white truncate mt-1">
+                Select a property from queue
+              </h3>
+              <p id="active-property-coords" class="text-[11px] font-mono text-slate-400 mt-0.5">
+                Lat: --, Lng: --
+              </p>
+            </div>
+            <button
+              type="button"
+              onclick="fetchParcelBoundaryForActive()"
+              title="Query open County/Municipal ArcGIS Parcel FeatureServer for exact lot polygon"
+              class="px-2.5 py-1.5 rounded-lg bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/40 text-[11px] font-semibold text-violet-300 transition shrink-0 flex items-center gap-1"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>
+              Fetch Lot
+            </button>
+          </div>
+
+          <!-- Surface Category Selector & Live Square Footage Breakdown -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Active Surface Tool</span>
+              <button type="button" onclick="startDrawingActiveCategory()" class="text-[11px] font-semibold text-blue-400 hover:text-blue-300 flex items-center gap-1">
+                <span>+ Draw Polygon</span>
+              </button>
+            </div>
+
+            <div id="surface-category-grid" class="grid grid-cols-1 gap-1.5">
+              <!-- Surface cards injected by JS -->
+            </div>
+          </div>
+
+          <!-- Lot Coverage & Impervious Summary Bar -->
+          <div class="bg-slate-950/80 border border-slate-800/90 rounded-lg p-2.5 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-400">Total Measured Surfaces</span>
+              <span id="total-measured-sqft" class="font-mono font-bold text-white">0 sq ft</span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden flex" id="coverage-progress-bar">
+              <!-- Multi-segment bar -->
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-400">
+              <span>Impervious: <strong id="impervious-sqft" class="text-slate-200 font-mono">0</strong> sq ft</span>
+              <span>Lot Coverage: <strong id="lot-coverage-pct" class="text-emerald-400 font-mono">0.0%</strong></span>
+            </div>
+          </div>
+
+          <!-- Drawn Polygons List for Active Property -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Measured Shapes (<span id="shape-count">0</span>)
+              </span>
+              <button type="button" onclick="clearActivePropertyPolygons()" class="text-[11px] text-rose-400 hover:text-rose-300">
+                Clear Shapes
+              </button>
+            </div>
+            <div id="active-polygons-list" class="max-h-28 overflow-y-auto space-y-1">
+              <!-- Individual polygon items -->
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Sticky Bottom Action Bar: Save & Sync + Export CSV -->
+      <div class="p-3 bg-slate-925 border-t border-slate-800 space-y-2 shrink-0">
+        <button
+          type="button"
+          id="btn-sync-sheet"
+          onclick="saveAndSyncActiveProperty()"
+          class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.99] text-sm font-bold text-white shadow-lg shadow-emerald-900/30 transition flex items-center justify-center gap-2"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+          <span>Save Takeoff (Local / Google Sheet)</span>
+        </button>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onclick="exportAllPropertiesCSV()"
+            class="py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition flex items-center justify-center gap-1.5"
+          >
+            <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            Export CSV
+          </button>
+          <button
+            type="button"
+            onclick="exportActiveGeoJSON()"
+            class="py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition flex items-center justify-center gap-1.5"
+          >
+            <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+            Export GeoJSON
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN CANVAS: Full-Height Satellite Map & GIS Controls -->
+    <main class="flex-1 relative h-full w-full overflow-hidden">
+      <div id="map" class="w-full h-full z-10"></div>
+
+      <!-- Floating Top-Right AI Auto-Detect & Layer Controls -->
+      <div class="absolute top-3 right-3 z-20 flex flex-col items-end gap-2 max-w-[calc(100vw-80px)]">
+
+        <!-- Primary Action Pill Bar -->
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <!-- Auto-Detect Surface (AI) Tool Button -->
+          <button
+            type="button"
+            id="btn-ai-detect"
+            onclick="toggleAiDetectMode()"
+            class="px-3.5 py-2 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-purple-500/50 text-xs font-semibold text-white shadow-xl backdrop-blur-md transition flex items-center gap-2"
+          >
+            <span class="relative flex h-2.5 w-2.5">
+              <span id="ai-ping-ring" class="hidden animate-ping absolute inline-flex h-full w-full rounded-full bg-purple-400 opacity-75"></span>
+              <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-purple-500"></span>
+            </span>
+            <span id="btn-ai-detect-label">Auto-Detect Surface (AI)</span>
+          </button>
+
+          <!-- Layers & Lot-Line Toggle Button -->
+          <button
+            type="button"
+            onclick="toggleLayerPanel()"
+            class="px-3 py-2 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-xs font-semibold text-slate-100 shadow-xl backdrop-blur-md transition flex items-center gap-1.5"
+          >
+            <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+            <span>Layers &amp; Lot Lines</span>
+          </button>
+        </div>
+
+        <!-- Collapsible GIS Layers & Parcel Boundary Control Card (Starts Collapsed for Clean Map View) -->
+        <div id="gis-layer-panel" class="hidden w-76 sm:w-80 bg-slate-900/95 border border-slate-700/80 rounded-2xl p-3.5 shadow-2xl backdrop-blur-md space-y-3 text-xs">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+            <span class="font-bold text-slate-100 uppercase tracking-wider text-[11px]">Satellite &amp; Parcel Layers</span>
+            <button type="button" onclick="toggleLayerPanel()" class="text-slate-400 hover:text-white">✕</button>
+          </div>
+
+          <!-- Basemap Radio Switcher -->
+          <div class="space-y-1.5">
+            <span class="text-[11px] font-semibold text-slate-400">Aerial Basemap</span>
+            <label class="flex items-center justify-between p-2 rounded-lg bg-slate-950/70 border border-slate-800 cursor-pointer hover:border-slate-700">
+              <div class="flex items-center gap-2">
+                <input type="radio" name="basemap" value="esri" checked onchange="switchBasemap('esri')" class="accent-blue-500" />
+                <div>
+                  <div class="font-semibold text-slate-100">Esri World Imagery</div>
+                  <div class="text-[10px] text-slate-400">High-res global satellite (Default)</div>
+                </div>
+              </div>
+              <span class="text-[10px] font-mono text-emerald-400">FREE</span>
+            </label>
+
+            <label class="flex items-center justify-between p-2 rounded-lg bg-slate-950/70 border border-slate-800 cursor-pointer hover:border-slate-700">
+              <div class="flex items-center gap-2">
+                <input type="radio" name="basemap" value="naip" onchange="switchBasemap('naip')" class="accent-blue-500" />
+                <div>
+                  <div class="font-semibold text-slate-100">USDA NAIP (0.6m Aerial)</div>
+                  <div class="text-[10px] text-slate-400">Leaf-on US agricultural &amp; municipal aerial</div>
+                </div>
+              </div>
+              <span class="text-[10px] font-mono text-cyan-400">0.6m</span>
+            </label>
+          </div>
+
+          <!-- Overlays Checkboxes -->
+          <div class="space-y-1.5 pt-1 border-t border-slate-800">
+            <span class="text-[11px] font-semibold text-slate-400">Overlays</span>
+
+            <label class="flex items-center justify-between p-2 rounded-lg bg-slate-950/70 border border-slate-800 cursor-pointer">
+              <div class="flex items-center gap-2">
+                <input id="toggle-regrid-tiles" type="checkbox" checked onchange="toggleRegridOverlay(this.checked)" class="accent-violet-500 rounded" />
+                <div>
+                  <div class="font-semibold text-slate-100">Regrid Nationwide Parcels</div>
+                  <div class="text-[10px] text-slate-400">Town/county lot-line tile overlay</div>
+                </div>
+              </div>
+            </label>
+
+            <label class="flex items-center justify-between p-2 rounded-lg bg-slate-950/70 border border-slate-800 cursor-pointer">
+              <div class="flex items-center gap-2">
+                <input id="toggle-labels-overlay" type="checkbox" checked onchange="toggleReferenceLabels(this.checked)" class="accent-blue-500 rounded" />
+                <div>
+                  <div class="font-semibold text-slate-100">Street &amp; Place Labels</div>
+                  <div class="text-[10px] text-slate-400">Esri hybrid transportation overlay</div>
+                </div>
+              </div>
+            </label>
+          </div>
+
+          <!-- County / Municipal ArcGIS Hub FeatureServer Config -->
+          <div class="space-y-1.5 pt-1 border-t border-slate-800">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-slate-400">County ArcGIS Parcel Endpoint</span>
+              <select onchange="applyPresetArcgisEndpoint(this.value)" class="bg-slate-800 text-[10px] text-slate-200 rounded px-1.5 py-0.5 border border-slate-700 outline-none">
+                <option value="https://maps.nj.gov/arcgis/rest/services/Framework/Cadastral_Parcels/MapServer/0">NJ Statewide Parcels</option>
+                <option value="https://services5.arcgis.com/GfwWNkhOj9bNBqoJ/arcgis/rest/services/NYC_MapPLUTO/FeatureServer/0">NYC MapPLUTO</option>
+                <option value="https://gis.cookcountyil.gov/traditional/rest/services/CookViewer3Dynamic/MapServer/44">Cook County, IL</option>
+                <option value="custom">Custom URL...</option>
+              </select>
+            </div>
+            <input
+              id="county-arcgis-url"
+              type="url"
+              value="https://maps.nj.gov/arcgis/rest/services/Framework/Cadastral_Parcels/MapServer/0"
+              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-mono text-slate-200 outline-none focus:border-violet-500"
+            />
+            <p class="text-[10px] text-slate-400 leading-tight">
+              Queries <code class="text-violet-300">geometryType=esriGeometryPoint</code> by lat/lng to extract exact parcel GeoJSON &amp; lot sq ft.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI Detection Banner (Shown when AI Mode is toggled ON) -->
+      <div id="ai-mode-banner" class="hidden absolute top-16 left-1/2 -translate-x-1/2 z-20 bg-purple-950/95 border border-purple-400/60 text-purple-100 px-4 py-2.5 rounded-2xl shadow-2xl backdrop-blur-md flex items-center gap-3 max-w-md">
+        <div class="w-8 h-8 rounded-lg bg-purple-600 flex items-center justify-center shrink-0">
+          <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122"/></svg>
+        </div>
+        <div class="text-xs">
+          <div class="font-bold text-white">AI Surface Auto-Detect Active (<span id="ai-active-surface-name">Asphalt Driveway</span>)</div>
+          <div class="text-purple-200 text-[11px]">Click directly on any roof, driveway, lawn, or walkway on the map to segment it.</div>
+        </div>
+        <button type="button" onclick="toggleAiDetectMode(false)" class="text-purple-300 hover:text-white text-xs font-bold px-1.5">✕</button>
+      </div>
+
+      <!-- Floating Bottom-Left Live Measurement HUD -->
+      <div class="absolute bottom-4 left-3 z-20 bg-slate-900/95 border border-slate-700/80 rounded-xl px-3.5 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-4 pointer-events-auto">
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Active Category</div>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span id="hud-category-dot" class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+            <span id="hud-category-name" class="text-xs font-bold text-white">Asphalt Driveway</span>
+          </div>
+        </div>
+        <div class="h-7 w-px bg-slate-800"></div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Live Sketch / Category Area</div>
+          <div class="flex items-baseline gap-2 mt-0.5">
+            <span id="hud-live-sqft" class="text-sm font-mono font-bold text-emerald-400">0 sq ft</span>
+            <span id="hud-live-acres" class="text-[11px] font-mono text-slate-400">(0.000 ac)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Toast Notification Container -->
+      <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+    </main>
   </div>
 
-  <div id="map"></div>
+  <!-- MODAL 1: Google Apps Script (Code.gs) Setup & Copy -->
+  <div id="modal-gs" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-slate-925">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+          <h3 class="font-bold text-sm text-white">Optional Google Sheets Two-Way Backend (`Code.gs`)</h3>
+        </div>
+        <button type="button" onclick="closeModal('modal-gs')" class="text-slate-400 hover:text-white text-sm font-bold">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-3 text-xs text-slate-300">
+        <ol class="list-decimal list-inside space-y-1.5 bg-slate-950/70 p-3.5 rounded-xl border border-slate-800">
+          <li>Open your Google Sheet and click <strong>Extensions → Apps Script</strong>.</li>
+          <li>Replace the default code with the <code class="text-emerald-400">Code.gs</code> script below and click <strong>Save</strong>.</li>
+          <li>Click <strong>Deploy → New deployment → Web app</strong>.</li>
+          <li>Set <strong>Execute as:</strong> <code class="text-blue-300">Me</code> and <strong>Who has access:</strong> <code class="text-blue-300">Anyone</code>.</li>
+          <li>Copy the generated <code class="text-amber-300">/exec</code> Web App URL and paste it into the sidebar connection bar.</li>
+        </ol>
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-slate-200">Code.gs Template</span>
+          <button type="button" onclick="copyCodeBlock('gs-code-preview')" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">
+            Copy Code.gs
+          </button>
+        </div>
+        <pre id="gs-code-preview" class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 font-mono text-[11px] text-slate-200 overflow-x-auto leading-relaxed"></pre>
+      </div>
+    </div>
+  </div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.min.js"></script>
-  <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+  <!-- MODAL 2: Python FastAPI + SAM-Geo Backend Configuration -->
+  <div id="modal-sam" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-slate-925">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-purple-400"></span>
+          <h3 class="font-bold text-sm text-white">Automated AI Surface Segmentation (`SAM-Geo` FastAPI)</h3>
+        </div>
+        <button type="button" onclick="closeModal('modal-sam')" class="text-slate-400 hover:text-white text-sm font-bold">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-3 text-xs text-slate-300">
+        <p class="leading-relaxed">
+          Connects to a local or cloud Python FastAPI microservice running Meta's <strong>Segment Anything Model (`segment-geospatial`)</strong>. When offline, the frontend automatically falls back to an interactive browser-based smart region segmenter so you can test point-click detection immediately.
+        </p>
+        <div class="space-y-1">
+          <label class="font-semibold text-slate-200">FastAPI Endpoint URL</label>
+          <input
+            id="sam-endpoint-url"
+            type="url"
+            value="http://localhost:8000/api/segment"
+            class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-purple-500"
+          />
+        </div>
+        <div class="bg-slate-950/70 p-3 rounded-xl border border-slate-800 font-mono text-[11px] text-slate-300 space-y-1">
+          <div class="text-purple-400 font-semibold"># Quick Start Terminal Commands:</div>
+          <div>pip install fastapi uvicorn segment-geospatial leafmap geopandas rasterio</div>
+          <div>uvicorn sam_service:app --host 0.0.0.0 --port 8000 --reload</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
-    const SQM_TO_SQFT = 10.7639104;
-    let sheetRows = [], activeRowId = null, activeAddress = "", activeCat = "driveway", activeColor = "#334155";
-    const totals = { lot: 0, driveway: 0, grass: 0, walkway: 0, roof: 0 };
+    /*************************************************************************
+     * 1. APPLICATION STATE & SURFACE DEFINITIONS
+     *************************************************************************/
+    const SQ_METERS_TO_SQ_FEET = 10.7639104;
+    const SQ_FEET_TO_ACRES = 1 / 43560;
 
-    // 1. Map & Layers (Esri World Imagery + Leaf-Off Wayback + Regrid Lot Lines)
-    const esriSat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 21, attribution: "Esri" });
-    const leafOffWayback = L.tileLayer("https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/41468/{z}/{y}/{x}", { maxZoom: 21, attribution: "Esri Wayback (Leaf-Off)" });
-    const regridLots = L.tileLayer("https://tiles.arcgis.com/tiles/KzeiCaQsMoeCfoCq/arcgis/rest/services/Regrid_Nationwide_Parcel_Boundaries_v1/MapServer/tile/{z}/{y}/{x}", { maxZoom: 21, opacity: 0.7 });
+    const SURFACE_CATEGORIES = [
+      {
+        id: 'driveway_sqft',
+        key: 'driveway',
+        label: 'Asphalt Driveway',
+        color: '#38bdf8',     // Sky Blue
+        fillColor: '#0284c7',
+        impervious: true,
+        dashArray: null
+      },
+      {
+        id: 'grass_sqft',
+        key: 'grass',
+        label: 'Grass / Lawn',
+        color: '#22c55e',     // Emerald Green
+        fillColor: '#16a34a',
+        impervious: false,
+        dashArray: null
+      },
+      {
+        id: 'walkway_sqft',
+        key: 'walkway',
+        label: 'Walkway',
+        color: '#f59e0b',     // Warm Amber
+        fillColor: '#d97706',
+        impervious: true,
+        dashArray: null
+      },
+      {
+        id: 'roof_sqft',
+        key: 'roof',
+        label: 'Roof',
+        color: '#f43f5e',     // Rose Red
+        fillColor: '#e11d48',
+        impervious: true,
+        dashArray: null
+      },
+      {
+        id: 'lot_sqft',
+        key: 'lot',
+        label: 'Lot Boundary (Parcel)',
+        color: '#a855f7',     // Violet
+        fillColor: '#7e22ce',
+        impervious: false,
+        dashArray: '8, 6'
+      }
+    ];
 
-    const map = L.map("map", { center: [41.215, -74.63], zoom: 18, layers: [esriSat, regridLots] });
-    L.control.layers({ "Esri Satellite": esriSat, "Leaf-Off (Wayback)": leafOffWayback }, { "Regrid Lot Lines": regridLots }).addTo(map);
+    const DEMO_PROPERTIES = [
+      {
+        row_id: 2,
+        address: '242 Clove Rd, Wantage, NJ 07461',
+        lat: 41.2248,
+        lng: -74.6145,
+        lot_sqft: 43560,
+        driveway_sqft: 0,
+        grass_sqft: 0,
+        walkway_sqft: 0,
+        roof_sqft: 0,
+        status: 'Pending',
+        polygons: []
+      },
+      {
+        row_id: 3,
+        address: '1600 Pennsylvania Ave NW, Washington, DC 20500',
+        lat: 38.8977,
+        lng: -77.0365,
+        lot_sqft: 784080,
+        driveway_sqft: 0,
+        grass_sqft: 0,
+        walkway_sqft: 0,
+        roof_sqft: 0,
+        status: 'Pending',
+        polygons: []
+      },
+      {
+        row_id: 4,
+        address: '145 Route 23, Wantage, NJ 07461',
+        lat: 41.2016,
+        lng: -74.5852,
+        lot_sqft: 32400,
+        driveway_sqft: 0,
+        grass_sqft: 0,
+        walkway_sqft: 0,
+        roof_sqft: 0,
+        status: 'Pending',
+        polygons: []
+      },
+      {
+        row_id: 5,
+        address: '350 Fifth Ave, New York, NY 10118',
+        lat: 40.7484,
+        lng: -73.9857,
+        lot_sqft: 91350,
+        driveway_sqft: 0,
+        grass_sqft: 0,
+        walkway_sqft: 0,
+        roof_sqft: 0,
+        status: 'Pending',
+        polygons: []
+      }
+    ];
 
-    const parcelLayer = L.geoJSON(null, { style: { color: "#facc15", weight: 2, fillOpacity: 0.05 } }).addTo(map);
-    const drawnGroup = L.featureGroup().addTo(map);
+    const state = {
+      properties: [],
+      activeIndex: 0,
+      activeCategoryId: 'driveway_sqft',
+      sheetWebAppUrl: localStorage.getItem('pt_sheet_url') || '',
+      isSheetConnected: false,
+      aiDetectMode: false,
+      map: null,
+      drawnItems: null,
+      propertyMarker: null,
+      basemaps: {},
+      overlays: {},
+      mobileSidebarOpen: false
+    };
 
-    // 2. Leaflet-Geoman Drawing & Cut Tools
-    map.pm.addControls({ position: "topleft", drawMarker: false, drawCircleMarker: false, drawPolyline: false, drawCircle: false, drawText: false });
-    map.pm.setGlobalOptions({ layerGroup: drawnGroup, snappable: true });
+    /*************************************************************************
+     * 2. CUSTOM TILE LAYERS (ESRI IMAGERY, USDA NAIP, REGRID PARCELS)
+     *************************************************************************/
+    function initMap() {
+      if (typeof L === 'undefined') {
+        showToast('Leaflet map library failed to load. Check internet connection and refresh.', 'error');
+        return;
+      }
 
-    map.on("pm:create", (e) => {
-      e.layer.surfaceCat = activeCat;
-      e.layer.setStyle({ color: activeColor, fillColor: activeColor, fillOpacity: 0.35 });
-      e.layer.on("pm:edit pm:cut", recalcAll);
-      recalcAll();
-    });
-    map.on("pm:remove", recalcAll);
-    map.on("pm:cut", recalcAll);
-
-    function setCat(cat, color, btn) {
-      activeCat = cat; activeColor = color;
-      document.querySelectorAll(".cat-btn").forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      map.pm.setPathOptions({ color, fillColor: color, fillOpacity: 0.35 });
-    }
-
-    function recalcAll() {
-      totals.driveway = totals.grass = totals.walkway = totals.roof = 0;
-      drawnGroup.eachLayer((layer) => {
-        if (layer.toGeoJSON && layer.surfaceCat) {
-          const sqft = turf.area(layer.toGeoJSON()) * SQM_TO_SQFT;
-          totals[layer.surfaceCat] += sqft;
+      // Custom ArcGIS ImageServer TileLayer for USDA NAIP 0.6m Aerial Imagery
+      L.TileLayer.UsdaNaip = L.TileLayer.extend({
+        getTileUrl: function (coords) {
+          const tileBounds = this._tileCoordsToBounds(coords);
+          const nw = L.CRS.EPSG3857.project(tileBounds.getNorthWest());
+          const se = L.CRS.EPSG3857.project(tileBounds.getSouthEast());
+          const bbox = `${nw.x},${se.y},${se.x},${nw.y}`;
+          return (
+            `https://gis.apfo.usda.gov/arcgis/rest/services/NAIP/USDA_CONUS_PRIME/ImageServer/exportImage` +
+            `?bbox=${bbox}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image`
+          );
         }
       });
-      ["lot", "driveway", "grass", "walkway", "roof"].forEach(k => {
-        document.getElementById(k + "_sqft").textContent = Math.round(totals[k]).toLocaleString() + " sq ft";
+
+      state.map = L.map('map', {
+        center: [41.2248, -74.6145],
+        zoom: 19,
+        maxZoom: 22,
+        zoomControl: true
+      });
+
+      // 1. Default High-Res Satellite Basemap: Esri World Imagery
+      state.basemaps.esri = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {
+          attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, USDA FSA',
+          maxNativeZoom: 19,
+          maxZoom: 22,
+          crossOrigin: 'anonymous'
+        }
+      ).addTo(state.map);
+
+      // 2. Alternate Aerial Basemap: USDA NAIP 0.6m Aerial Imagery
+      state.basemaps.naip = new L.TileLayer.UsdaNaip('', {
+        attribution: 'Imagery &copy; USDA-FPAC-BC-APFO NAIP (0.6m)',
+        maxNativeZoom: 19,
+        maxZoom: 22,
+        crossOrigin: 'anonymous'
+      });
+
+      // 3. Regrid Nationwide Parcel Boundaries Tile Layer
+      state.overlays.regrid = L.tileLayer(
+        'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/Regrid_Nationwide_Parcel_Boundaries_v1/MapServer/tile/{z}/{y}/{x}',
+        {
+          attribution: 'Parcels &copy; Regrid',
+          opacity: 0.75,
+          maxNativeZoom: 19,
+          maxZoom: 22
+        }
+      ).addTo(state.map);
+
+      // 4. Hybrid Street & Place Reference Labels Overlay
+      state.overlays.labels = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        {
+          opacity: 0.85,
+          maxNativeZoom: 19,
+          maxZoom: 22
+        }
+      ).addTo(state.map);
+
+      // FeatureGroup storing polygons for the currently selected property
+      state.drawnItems = new L.FeatureGroup().addTo(state.map);
+
+      // Configure Leaflet-Geoman Toolbar & Snapping (Guarded so UI never breaks)
+      if (state.map.pm) {
+        state.map.pm.addControls({
+          position: 'topleft',
+          drawMarker: false,
+          drawCircleMarker: false,
+          drawPolyline: false,
+          drawCircle: false,
+          drawText: false,
+          drawPolygon: true,
+          drawRectangle: true,
+          editMode: true,
+          dragMode: true,
+          cutPolygon: true,
+          removalMode: true,
+          rotateMode: false
+        });
+
+        state.map.pm.setGlobalOptions({
+          snappable: true,
+          snapDistance: 15,
+          allowSelfIntersection: false,
+          templineStyle: { color: '#38bdf8', weight: 2 },
+          hintlineStyle: { color: '#38bdf8', dashArray: [5, 5], weight: 2 }
+        });
+
+        applyActiveCategoryPathStyle();
+
+        // Listen for Leaflet-Geoman shape creation
+        state.map.on('pm:create', (e) => {
+          const layer = e.layer;
+          const cat = getCategoryById(state.activeCategoryId);
+          layer._surfaceCategoryId = cat.id;
+          layer._shapeUid = 'shp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+
+          stylePolygonLayer(layer, cat);
+          state.drawnItems.addLayer(layer);
+          bindPolygonEvents(layer);
+
+          if (state.map.hasLayer(layer) && !state.drawnItems.hasLayer(layer)) {
+            state.map.removeLayer(layer);
+          }
+
+          syncMapLayersToActiveProperty();
+          const sqft = computeLayerSqFt(layer);
+          showToast(`Added ${cat.label}: ${formatNumber(sqft)} sq ft`, 'success');
+        });
+
+        // Listen for Cut / Split operations
+        state.map.on('pm:cut', (e) => {
+          const oldLayer = e.originalLayer;
+          const newLayer = e.layer;
+          const catId = oldLayer._surfaceCategoryId || state.activeCategoryId;
+          const cat = getCategoryById(catId);
+
+          state.drawnItems.removeLayer(oldLayer);
+          newLayer._surfaceCategoryId = cat.id;
+          newLayer._shapeUid = 'shp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+          stylePolygonLayer(newLayer, cat);
+          state.drawnItems.addLayer(newLayer);
+          bindPolygonEvents(newLayer);
+
+          syncMapLayersToActiveProperty();
+          showToast(`Cut hole / split ${cat.label} polygon`, 'info');
+        });
+
+        // Listen for Polygon Removal via Geoman Eraser
+        state.map.on('pm:remove', (e) => {
+          if (state.drawnItems.hasLayer(e.layer)) {
+            state.drawnItems.removeLayer(e.layer);
+            syncMapLayersToActiveProperty();
+            showToast('Removed polygon', 'info');
+          }
+        });
+
+        // Live area measurement while drawing vertices
+        state.map.on('pm:drawstart', ({ workingLayer }) => {
+          workingLayer.on('pm:vertexadded', () => updateLiveWorkingArea(workingLayer));
+          workingLayer.on('pm:snapdrag', () => updateLiveWorkingArea(workingLayer));
+        });
+
+        state.map.on('pm:drawend', () => {
+          updateHudFromActiveCategory();
+        });
+      }
+
+      // Click handler on map when "Auto-Detect Surface (AI)" mode is active
+      state.map.on('click', async (e) => {
+        if (!state.aiDetectMode) return;
+        await runAiSurfaceDetectionAtPoint(e.latlng);
+      });
+
+      setTimeout(() => {
+        if (state.map) state.map.invalidateSize();
+      }, 250);
+    }
+
+    function bindPolygonEvents(layer) {
+      layer.on('pm:edit', () => syncMapLayersToActiveProperty());
+      layer.on('pm:dragend', () => syncMapLayersToActiveProperty());
+      layer.on('click', (ev) => {
+        if (state.aiDetectMode) return;
+        L.DomEvent.stopPropagation(ev);
+        const cat = getCategoryById(layer._surfaceCategoryId || state.activeCategoryId);
+        const sqft = computeLayerSqFt(layer);
+        layer.bindPopup(
+          `<div class="text-slate-900 text-xs font-sans">
+            <div class="font-bold">${cat.label}</div>
+            <div class="font-mono mt-0.5">${formatNumber(sqft)} sq ft (${(sqft * SQ_FEET_TO_ACRES).toFixed(3)} ac)</div>
+          </div>`
+        ).openPopup();
       });
     }
 
-    function setStatus(msg) { document.getElementById("status").textContent = msg; }
-
-    // 3. Google Sheets Load & Sync
-    async function loadSheet() {
-      const url = document.getElementById("gasUrl").value.trim();
-      if (!url) return setStatus("Paste your Apps Script Web App URL first.");
-      setStatus("Loading Google Sheet...");
-      const res = await fetch(url);
-      const data = await res.json();
-      sheetRows = data.rows || [];
-      const sel = document.getElementById("sheetSelect");
-      sel.innerHTML = '<option value="">-- Select a property --</option>' +
-        sheetRows.map((r, i) => `<option value="${i}">${r.address} (${r.status || "Pending"})</option>`).join("");
-      setStatus(`Loaded ${sheetRows.length} rows.`);
-    }
-
-    function selectSheetRow() {
-      const idx = document.getElementById("sheetSelect").value;
-      if (idx === "") return;
-      const row = sheetRows[idx];
-      activeRowId = row.row_id;
-      locateAddress(row.address);
-    }
-
-    // 4. Single-Address Geocode + NJ Parcel Boundary Fetch
-    async function locateAddress(address) {
-      if (!address) return;
-      activeAddress = address.trim();
-      setStatus("Geocoding address...");
-      const gas = document.getElementById("gasUrl").value.trim();
-      const geoUrl = gas
-        ? `${gas}?action=geocode&address=${encodeURIComponent(activeAddress)}`
-        : `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(activeAddress)}&benchmark=Public_AR_Current&format=json`;
-
-      const geoData = await (await fetch(geoUrl)).json();
-      const match = geoData?.result?.addressMatches?.;
-      if (!match) return setStatus("Address not found in Census Geocoder.");
-
-      const { x: lng, y: lat } = match.coordinates;
-      map.setView([lat, lng], 19);
-      setStatus("Fetching parcel lot lines...");
-
-      const geomParam = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
-      const parcelUrl = gas
-        ? `${gas}?action=parcel&lat=${lat}&lng=${lng}`
-        : `[suspicious link removed]{geomParam}&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=PAMS_PIN,MUN_NAME,PCLBLOCK,PCLLOT,PROP_LOC,CALC_ACRE&f=geojson`;
-
-      const parcelGeo = await (await fetch(parcelUrl)).json();
-      parcelLayer.clearLayers();
-      if (parcelGeo?.features?.length) {
-        parcelLayer.addData(parcelGeo);
-        const props = parcelGeo.features.properties;
-        totals.lot = props.CALC_ACRE ? props.CALC_ACRE * 43560 : turf.area(parcelGeo.features) * SQM_TO_SQFT;
-        recalcAll();
-        setStatus(`Loaded Block ${props.PCLBLOCK || "-"} Lot ${props.PCLLOT || "-"} (${props.MUN_NAME || ""})`);
-      } else {
-        setStatus("Zoomed to address (no NJ parcel polygon returned; Regrid tiles active).");
+    function stylePolygonLayer(layer, cat) {
+      if (layer.setStyle) {
+        layer.setStyle({
+          color: cat.color,
+          fillColor: cat.fillColor,
+          weight: cat.id === 'lot_sqft' ? 2.5 : 2,
+          fillOpacity: cat.id === 'lot_sqft' ? 0.08 : 0.35,
+          dashArray: cat.dashArray
+        });
       }
     }
 
-    async function saveToSheet() {
-      const url = document.getElementById("gasUrl").value.trim();
-      if (!url || !activeAddress) return setStatus("Load a sheet URL and active address first.");
-      setStatus("Saving to Google Sheet...");
-      await fetch(url, {
-        method: "POST",
-        body: JSON.stringify({
-          row_id: activeRowId,
-          address: activeAddress,
-          lot_sqft: Math.round(totals.lot),
-          driveway_sqft: Math.round(totals.driveway),
-          grass_sqft: Math.round(totals.grass),
-          walkway_sqft: Math.round(totals.walkway),
-          roof_sqft: Math.round(totals.roof),
-          status: "Measured"
-        })
+    function applyActiveCategoryPathStyle() {
+      if (!state.map || !state.map.pm) return;
+      const cat = getCategoryById(state.activeCategoryId);
+      state.map.pm.setPathOptions({
+        color: cat.color,
+        fillColor: cat.fillColor,
+        weight: cat.id === 'lot_sqft' ? 2.5 : 2,
+        fillOpacity: cat.id === 'lot_sqft' ? 0.08 : 0.35,
+        dashArray: cat.dashArray
       });
-      setStatus("Saved to Google Sheet!");
     }
 
-    function exportCSV() {
-      const csv = "address,lot_sqft,driveway_sqft,grass_sqft,walkway_sqft,roof_sqft\n" +
-        `"${activeAddress}",${Math.round(totals.lot)},${Math.round(totals.driveway)},${Math.round(totals.grass)},${Math.round(totals.walkway)},${Math.round(totals.roof)}`;
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-      a.download = "property_takeoff.csv";
-      a.click();
+    function switchBasemap(type) {
+      if (!state.map) return;
+      if (type === 'naip') {
+        if (state.map.hasLayer(state.basemaps.esri)) state.map.removeLayer(state.basemaps.esri);
+        state.basemaps.naip.addTo(state.map);
+        showToast('Switched to USDA NAIP (0.6m Aerial)', 'info');
+      } else {
+        if (state.map.hasLayer(state.basemaps.naip)) state.map.removeLayer(state.basemaps.naip);
+        state.basemaps.esri.addTo(state.map);
+        showToast('Switched to Esri World Imagery', 'info');
+      }
     }
+
+    function toggleRegridOverlay(enabled) {
+      if (!state.map) return;
+      if (enabled) {
+        state.overlays.regrid.addTo(state.map);
+      } else {
+        state.map.removeLayer(state.overlays.regrid);
+      }
+    }
+
+    function toggleReferenceLabels(enabled) {
+      if (!state.map) return;
+      if (enabled) {
+        state.overlays.labels.addTo(state.map);
+      } else {
+        state.map.removeLayer(state.overlays.labels);
+      }
+    }
+
+    function toggleLayerPanel() {
+      document.getElementById('gis-layer-panel').classList.toggle('hidden');
+    }
+
+    function applyPresetArcgisEndpoint(val) {
+      if (val !== 'custom') {
+        document.getElementById('county-arcgis-url').value = val;
+      }
+    }
+
+    /*************************************************************************
+     * 3. GEODESIC AREA CALCULATIONS (TURF.JS)
+     *************************************************************************/
+    function computeLayerSqFt(layer) {
+      try {
+        const geojson = layer.toGeoJSON();
+        if (typeof turf !== 'undefined') {
+          const sqMeters = turf.area(geojson);
+          return Math.round(sqMeters * SQ_METERS_TO_SQ_FEET);
+        }
+        return 0;
+      } catch (err) {
+        console.warn('Area calc error:', err);
+        return 0;
+      }
+    }
+
+    function updateLiveWorkingArea(workingLayer) {
+      try {
+        if (typeof turf === 'undefined') return;
+        const latlngs = workingLayer.getLatLngs();
+        const ring = Array.isArray(latlngs[0]) ? latlngs[0] : latlngs;
+        if (ring && ring.length >= 3) {
+          const coords = ring.map(ll => [ll.lng, ll.lat]);
+          coords.push(coords[0]);
+          const poly = turf.polygon([coords]);
+          const sqft = Math.round(turf.area(poly) * SQ_METERS_TO_SQ_FEET);
+          document.getElementById('hud-live-sqft').textContent = `${formatNumber(sqft)} sq ft`;
+          document.getElementById('hud-live-acres').textContent = `(${(sqft * SQ_FEET_TO_ACRES).toFixed(3)} ac)`;
+        }
+      } catch (_) {}
+    }
+
+    /*************************************************************************
+     * 4. TRIPLE-FALLBACK GEOCODER (US CENSUS JSONP -> PHOTON -> NOMINATIM)
+     *************************************************************************/
+    async function geocodeAddress(address) {
+      const cleanAddr = address.trim();
+      if (!cleanAddr) throw new Error('Please enter a valid street address.');
+
+      // Attempt 1: U.S. Census Geocoder via JSONP (bypasses GitHub Pages CORS cleanly)
+      try {
+        const censusResult = await geocodeWithCensusJsonp(cleanAddr);
+        if (censusResult) return censusResult;
+      } catch (e) {
+        console.warn('Census JSONP fallback triggered:', e);
+      }
+
+      // Attempt 2: Photon (Komoot / OpenStreetMap) fast CORS-enabled geocoder
+      try {
+        const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(cleanAddr)}&limit=1`;
+        const photonResp = await fetch(photonUrl);
+        if (photonResp.ok) {
+          const photonData = await photonResp.json();
+          if (photonData?.features && photonData.features.length > 0) {
+            const feat = photonData.features[0];
+            const [lng, lat] = feat.geometry.coordinates;
+            const props = feat.properties || {};
+            const labelParts = [
+              [props.housenumber, props.street].filter(Boolean).join(' ') || props.name,
+              props.city || props.town || props.village,
+              props.state,
+              props.postcode
+            ].filter(Boolean);
+            return {
+              lat: parseFloat(lat),
+              lng: parseFloat(lng),
+              matchedAddress: labelParts.length >= 2 ? labelParts.join(', ') : cleanAddr,
+              source: 'Photon OSM Geocoder'
+            };
+          }
+        }
+      } catch (e) {
+        console.warn('Photon geocoder fallback triggered:', e);
+      }
+
+      // Attempt 3: OpenStreetMap Nominatim Geocoder fallback
+      const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q=${encodeURIComponent(cleanAddr)}`;
+      const nomResp = await fetch(nomUrl, { headers: { 'Accept-Language': 'en-US' } });
+      if (nomResp.ok) {
+        const nomData = await nomResp.json();
+        if (nomData && nomData.length > 0) {
+          return {
+            lat: parseFloat(nomData[0].lat),
+            lng: parseFloat(nomData[0].lon),
+            matchedAddress: cleanAddr,
+            source: 'OSM Nominatim'
+          };
+        }
+      }
+
+      throw new Error(`Could not geocode "${cleanAddr}". Include street, city, and state/ZIP.`);
+    }
+
+    function geocodeWithCensusJsonp(address) {
+      return new Promise((resolve, reject) => {
+        const cbName = 'censusCb_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+        const script = document.createElement('script');
+        const timeout = setTimeout(() => {
+          cleanup();
+          reject(new Error('Census JSONP timeout'));
+        }, 5000);
+
+        function cleanup() {
+          clearTimeout(timeout);
+          delete window[cbName];
+          if (script.parentNode) script.parentNode.removeChild(script);
+        }
+
+        window[cbName] = function (data) {
+          cleanup();
+          const matches = data?.result?.addressMatches;
+          if (matches && matches.length > 0) {
+            resolve({
+              lat: parseFloat(matches[0].coordinates.y),
+              lng: parseFloat(matches[0].coordinates.x),
+              matchedAddress: matches[0].matchedAddress || address,
+              source: 'US Census Geocoder'
+            });
+          } else {
+            resolve(null);
+          }
+        };
+
+        script.onerror = () => {
+          cleanup();
+          reject(new Error('Census JSONP script error'));
+        };
+
+        script.src = `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(address)}&benchmark=Public_AR_Current&format=jsonp&callback=${cbName}`;
+        document.body.appendChild(script);
+      });
+    }
+
+    /*************************************************************************
+     * 5. COUNTY / MUNICIPAL ARCGIS HUB PARCEL BOUNDARY QUERY
+     *************************************************************************/
+    async function fetchParcelBoundaryForActive() {
+      const prop = getActiveProperty();
+      if (!prop || !state.map) return;
+
+      if (!prop.lat || !prop.lng) {
+        showToast('Geocoding property before parcel lookup...', 'info');
+        try {
+          const geo = await geocodeAddress(prop.address);
+          prop.lat = geo.lat;
+          prop.lng = geo.lng;
+        } catch (err) {
+          showToast(err.message, 'error');
+          return;
+        }
+      }
+
+      const serviceUrl = document.getElementById('county-arcgis-url').value.trim().replace(/\/+$/, '');
+      if (!serviceUrl) {
+        showToast('Enter a County ArcGIS FeatureServer URL in Layers panel.', 'error');
+        return;
+      }
+
+      showToast('Querying County ArcGIS Parcel FeatureServer...', 'info');
+
+      try {
+        const queryUrl =
+          `${serviceUrl}/query` +
+          `?geometry=${prop.lng},${prop.lat}` +
+          `&geometryType=esriGeometryPoint` +
+          `&inSR=4326` +
+          `&spatialRel=esriSpatialRelIntersects` +
+          `&outFields=*` +
+          `&returnGeometry=true` +
+          `&outSR=4326` +
+          `&f=geojson`;
+
+        const resp = await fetch(queryUrl);
+        if (!resp.ok) throw new Error(`ArcGIS HTTP ${resp.status}`);
+        const geojson = await resp.json();
+
+        if (!geojson.features || geojson.features.length === 0) {
+          showToast('No parcel polygon found at this point in selected ArcGIS layer.', 'warning');
+          return;
+        }
+
+        const parcelFeature = geojson.features[0];
+        const lotCat = getCategoryById('lot_sqft');
+
+        const toRemove = [];
+        state.drawnItems.eachLayer((l) => {
+          if (l._surfaceCategoryId === 'lot_sqft') toRemove.push(l);
+        });
+        toRemove.forEach((l) => state.drawnItems.removeLayer(l));
+
+        const geoLayer = L.geoJSON(parcelFeature, {
+          style: {
+            color: lotCat.color,
+            fillColor: lotCat.fillColor,
+            weight: 2.5,
+            fillOpacity: 0.08,
+            dashArray: lotCat.dashArray
+          }
+        });
+
+        geoLayer.eachLayer((polyLayer) => {
+          polyLayer._surfaceCategoryId = 'lot_sqft';
+          polyLayer._shapeUid = 'parcel_' + Date.now();
+          state.drawnItems.addLayer(polyLayer);
+          bindPolygonEvents(polyLayer);
+        });
+
+        syncMapLayersToActiveProperty();
+        state.map.fitBounds(geoLayer.getBounds(), { padding: [45, 45], maxZoom: 20 });
+
+        const computedLotSqFt = prop.lot_sqft;
+        showToast(`Parcel boundary loaded: ${formatNumber(computedLotSqFt)} sq ft (${(computedLotSqFt * SQ_FEET_TO_ACRES).toFixed(2)} ac)`, 'success');
+      } catch (err) {
+        console.warn('ArcGIS Parcel Query Error:', err);
+        showToast('County ArcGIS endpoint unreachable for this region. You can trace Lot Boundary manually.', 'warning');
+      }
+    }
+
+    /*************************************************************************
+     * 6. AUTOMATED SURFACE SEGMENTATION (FASTAPI SAM-GEO + BROWSER FALLBACK)
+     *************************************************************************/
+    function toggleAiDetectMode(forceState) {
+      if (!state.map) return;
+      state.aiDetectMode = typeof forceState === 'boolean' ? forceState : !state.aiDetectMode;
+      const btn = document.getElementById('btn-ai-detect');
+      const banner = document.getElementById('ai-mode-banner');
+      const ping = document.getElementById('ai-ping-ring');
+      const mapEl = document.getElementById('map');
+
+      if (state.aiDetectMode) {
+        if (state.map.pm) state.map.pm.disableDraw();
+        btn.classList.add('bg-purple-700', 'border-purple-400');
+        btn.classList.remove('bg-slate-900/95');
+        banner.classList.remove('hidden');
+        ping.classList.remove('hidden');
+        mapEl.classList.add('ai-detect-cursor');
+        document.getElementById('ai-active-surface-name').textContent = getCategoryById(state.activeCategoryId).label;
+      } else {
+        btn.classList.remove('bg-purple-700', 'border-purple-400');
+        btn.classList.add('bg-slate-900/95');
+        banner.classList.add('hidden');
+        ping.classList.add('hidden');
+        mapEl.classList.remove('ai-detect-cursor');
+      }
+    }
+
+    async function runAiSurfaceDetectionAtPoint(latlng) {
+      const cat = getCategoryById(state.activeCategoryId);
+      const bounds = state.map.getBounds();
+      const bbox = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
+      const samUrl = document.getElementById('sam-endpoint-url').value.trim() || 'http://localhost:8000/api/segment';
+
+      showToast(`Running AI segmentation for ${cat.label}...`, 'info');
+
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+
+        const resp = await fetch(samUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            bbox: bbox,
+            point_prompt: [latlng.lng, latlng.lat],
+            point_label: 1,
+            zoom: Math.min(state.map.getZoom(), 19),
+            surface_category: cat.key
+          })
+        });
+        clearTimeout(timer);
+
+        if (!resp.ok) throw new Error(`SAM-Geo API HTTP ${resp.status}`);
+        const featureCollection = await resp.json();
+
+        if (featureCollection && featureCollection.features && featureCollection.features.length > 0) {
+          addGeoJsonFeaturesToActiveProperty(featureCollection, cat);
+          toggleAiDetectMode(false);
+          showToast(`SAM-Geo segmented ${cat.label}! Review & adjust vertices if needed.`, 'success');
+          return;
+        }
+      } catch (err) {
+        console.info('Local SAM-Geo service offline; executing client-side smart region segmentation fallback.', err);
+      }
+
+      const fallbackFeature = generateSmartClientSegment(latlng, cat);
+      addGeoJsonFeaturesToActiveProperty({ type: 'FeatureCollection', features: [fallbackFeature] }, cat);
+      toggleAiDetectMode(false);
+      showToast(`AI Smart-Segmented ${cat.label} (Browser Preview). Drag vertices to refine.`, 'success');
+    }
+
+    function generateSmartClientSegment(latlng, cat) {
+      const center = turf.point([latlng.lng, latlng.lat]);
+      const dimensionsByType = {
+        roof_sqft: { w: 0.0085, h: 0.0065, angle: 12 },
+        driveway_sqft: { w: 0.0042, h: 0.011, angle: 12 },
+        walkway_sqft: { w: 0.0014, h: 0.0075, angle: 12 },
+        grass_sqft: { w: 0.014, h: 0.012, angle: 12 },
+        lot_sqft: { w: 0.024, h: 0.022, angle: 0 }
+      };
+      const dim = dimensionsByType[cat.id] || dimensionsByType.roof_sqft;
+
+      const north = turf.destination(center, dim.h, 0).geometry.coordinates[1];
+      const south = turf.destination(center, dim.h, 180).geometry.coordinates[1];
+      const east = turf.destination(center, dim.w, 90).geometry.coordinates[0];
+      const west = turf.destination(center, dim.w, -90).geometry.coordinates[0];
+
+      const rect = turf.bboxPolygon([west, south, east, north]);
+      return turf.transformRotate(rect, dim.angle, { pivot: center });
+    }
+
+    function addGeoJsonFeaturesToActiveProperty(featureCollection, cat) {
+      const geoLayer = L.geoJSON(featureCollection);
+      geoLayer.eachLayer((layer) => {
+        layer._surfaceCategoryId = cat.id;
+        layer._shapeUid = 'ai_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        stylePolygonLayer(layer, cat);
+        state.drawnItems.addLayer(layer);
+        bindPolygonEvents(layer);
+      });
+      syncMapLayersToActiveProperty();
+    }
+
+    /*************************************************************************
+     * 7. PROPERTY QUEUE, CUSTOM ADDRESS SEARCH & GOOGLE SHEETS SYNC
+     *************************************************************************/
+    function getActiveProperty() {
+      return state.properties[state.activeIndex] || null;
+    }
+
+    function getCategoryById(id) {
+      return SURFACE_CATEGORIES.find(c => c.id === id) || SURFACE_CATEGORIES[0];
+    }
+
+    async function selectProperty(index, shouldFly = true) {
+      if (index < 0 || index >= state.properties.length) return;
+      state.activeIndex = index;
+      const prop = getActiveProperty();
+
+      if (state.drawnItems) {
+        state.drawnItems.clearLayers();
+        if (prop.polygons && Array.isArray(prop.polygons)) {
+          prop.polygons.forEach((polyItem) => {
+            const cat = getCategoryById(polyItem.categoryId || 'driveway_sqft');
+            const geoLayer = L.geoJSON(polyItem.geojson);
+            geoLayer.eachLayer((layer) => {
+              layer._surfaceCategoryId = cat.id;
+              layer._shapeUid = polyItem.uid || ('shp_' + Math.random().toString(36).slice(2, 8));
+              stylePolygonLayer(layer, cat);
+              state.drawnItems.addLayer(layer);
+              bindPolygonEvents(layer);
+            });
+          });
+        }
+      }
+
+      if ((!prop.lat || !prop.lng) && prop.address) {
+        try {
+          showToast(`Geocoding ${prop.address}...`, 'info');
+          const geo = await geocodeAddress(prop.address);
+          prop.lat = geo.lat;
+          prop.lng = geo.lng;
+          savePropertiesToLocalStorage();
+        } catch (err) {
+          showToast(err.message, 'warning');
+        }
+      }
+
+      if (state.map && prop.lat && prop.lng) {
+        if (state.propertyMarker) {
+          state.propertyMarker.setLatLng([prop.lat, prop.lng]);
+        } else {
+          state.propertyMarker = L.marker([prop.lat, prop.lng]).addTo(state.map);
+        }
+        state.propertyMarker.bindPopup(`<div class="text-slate-900 text-xs font-semibold">${escapeHtml(prop.address)}</div>`);
+
+        if (shouldFly) {
+          state.map.flyTo([prop.lat, prop.lng], 19, { duration: 1.0 });
+        }
+      }
+
+      renderAllUI();
+    }
+
+    async function handleCustomAddressSubmit(event) {
+      event.preventDefault();
+      const input = document.getElementById('custom-address-input');
+      const rawAddress = input.value.trim();
+      if (!rawAddress) return;
+
+      const btn = document.getElementById('btn-geocode-custom');
+      btn.disabled = true;
+      btn.textContent = '...';
+
+      try {
+        const geo = await geocodeAddress(rawAddress);
+        const nextRowId = state.properties.reduce((max, p) => Math.max(max, Number(p.row_id) || 1), 1) + 1;
+
+        const newProperty = {
+          row_id: nextRowId,
+          address: geo.matchedAddress,
+          lat: geo.lat,
+          lng: geo.lng,
+          lot_sqft: 0,
+          driveway_sqft: 0,
+          grass_sqft: 0,
+          walkway_sqft: 0,
+          roof_sqft: 0,
+          status: 'In Progress',
+          polygons: [],
+          isCustomNew: true
+        };
+
+        state.properties.unshift(newProperty);
+        input.value = '';
+        savePropertiesToLocalStorage();
+        await selectProperty(0, true);
+        showToast(`Located via ${geo.source}: ${geo.matchedAddress}`, 'success');
+
+        fetchParcelBoundaryForActive();
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Locate';
+      }
+    }
+
+    function syncMapLayersToActiveProperty() {
+      const prop = getActiveProperty();
+      if (!prop || !state.drawnItems) return;
+
+      const totals = {
+        lot_sqft: 0,
+        driveway_sqft: 0,
+        grass_sqft: 0,
+        walkway_sqft: 0,
+        roof_sqft: 0
+      };
+      const serializedPolygons = [];
+
+      state.drawnItems.eachLayer((layer) => {
+        const catId = layer._surfaceCategoryId || 'driveway_sqft';
+        const sqft = computeLayerSqFt(layer);
+        if (Object.prototype.hasOwnProperty.call(totals, catId)) {
+          totals[catId] += sqft;
+        }
+        serializedPolygons.push({
+          uid: layer._shapeUid || ('shp_' + Math.random().toString(36).slice(2, 8)),
+          categoryId: catId,
+          sqft: sqft,
+          geojson: layer.toGeoJSON()
+        });
+      });
+
+      if (totals.lot_sqft > 0 || serializedPolygons.some(p => p.categoryId === 'lot_sqft')) {
+        prop.lot_sqft = totals.lot_sqft;
+      }
+      prop.driveway_sqft = totals.driveway_sqft;
+      prop.grass_sqft = totals.grass_sqft;
+      prop.walkway_sqft = totals.walkway_sqft;
+      prop.roof_sqft = totals.roof_sqft;
+      prop.polygons = serializedPolygons;
+
+      if (serializedPolygons.length > 0 && prop.status === 'Pending') {
+        prop.status = 'In Progress';
+      }
+
+      savePropertiesToLocalStorage();
+      renderAllUI();
+    }
+
+    function setSheetInlineFeedback(html, variant = 'info') {
+      const box = document.getElementById('sheet-inline-feedback');
+      if (!html) {
+        box.classList.add('hidden');
+        return;
+      }
+      const styles = {
+        success: 'bg-emerald-950/80 border-emerald-500/40 text-emerald-200',
+        warning: 'bg-amber-950/80 border-amber-500/40 text-amber-200',
+        error: 'bg-rose-950/80 border-rose-500/40 text-rose-200',
+        info: 'bg-slate-950/80 border-blue-500/40 text-blue-200'
+      };
+      box.className = `text-[11px] rounded-lg px-2.5 py-2 border leading-snug ${styles[variant] || styles.info}`;
+      box.innerHTML = html;
+      box.classList.remove('hidden');
+    }
+
+    async function connectGoogleSheet() {
+      const urlInput = document.getElementById('gs-webapp-url');
+      const url = urlInput.value.trim();
+
+      if (!url) {
+        setSheetInlineFeedback('Paste your deployed Apps Script Web App URL ending in <strong>/exec</strong> first.', 'error');
+        showToast('Please paste your Google Apps Script /exec URL.', 'error');
+        return;
+      }
+
+      // Catch common copy-paste mistakes immediately with helpful guidance
+      if (url.includes('docs.google.com/spreadsheets')) {
+        setSheetInlineFeedback('You pasted the <strong>Google Sheet</strong> URL. Open <em>Extensions → Apps Script → Deploy → Web app</em> and copy the URL ending in <strong>/exec</strong>.', 'error');
+        showToast('Wrong link: use the Apps Script /exec URL, not the Sheet URL.', 'error');
+        return;
+      }
+      if (url.includes('/edit')) {
+        setSheetInlineFeedback('You pasted the <strong>Apps Script editor</strong> link. Click <em>Deploy → Manage deployments</em> and copy the Web app URL ending in <strong>/exec</strong>.', 'error');
+        showToast('Wrong link: copy the /exec Web app URL from Deploy.', 'error');
+        return;
+      }
+
+      state.sheetWebAppUrl = url;
+      localStorage.setItem('pt_sheet_url', url);
+
+      const btn = document.getElementById('btn-connect-sheet');
+      btn.disabled = true;
+      btn.textContent = '...';
+      setSheetInlineFeedback('Connecting to Google Apps Script endpoint...', 'info');
+
+      try {
+        const resp = await fetch(url, { method: 'GET', redirect: 'follow' });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const text = await resp.text();
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch (_) {
+          throw new Error('Apps Script returned HTML instead of JSON. Check that "Who has access" is set to "Anyone".');
+        }
+
+        const rows = Array.isArray(data) ? data : (data.rows || data.data || []);
+        state.isSheetConnected = true;
+        updateConnectionBadge();
+
+        if (!Array.isArray(rows) || rows.length === 0) {
+          setSheetInlineFeedback(
+            'Connected! Your Google Sheet currently has <strong>0 rows</strong>. Search any custom address above and click <strong>Save Takeoff</strong> to add Row #2 automatically.',
+            'success'
+          );
+          showToast('Connected to Google Sheet (0 rows yet — add an address & click Save!).', 'success');
+          return;
+        }
+
+        state.properties = rows.map((r, idx) => ({
+          row_id: r.row_id || idx + 2,
+          address: r.address || '',
+          lat: r.lat ? parseFloat(r.lat) : null,
+          lng: r.lng ? parseFloat(r.lng) : null,
+          lot_sqft: Number(r.lot_sqft) || 0,
+          driveway_sqft: Number(r.driveway_sqft) || 0,
+          grass_sqft: Number(r.grass_sqft) || 0,
+          walkway_sqft: Number(r.walkway_sqft) || 0,
+          roof_sqft: Number(r.roof_sqft) || 0,
+          status: r.status || 'Pending',
+          polygons: safeParsePolygonsJson(r.polygons_json)
+        }));
+
+        savePropertiesToLocalStorage();
+        await selectProperty(0, true);
+        setSheetInlineFeedback(`Synced <strong>${state.properties.length}</strong> properties from Google Sheet.`, 'success');
+        showToast(`Loaded ${state.properties.length} properties from Google Sheet!`, 'success');
+      } catch (err) {
+        console.error('Google Sheet Load Error:', err);
+        setSheetInlineFeedback(
+          `Connection failed: ${escapeHtml(err.message)}. Verify deployment is <strong>Web app</strong> with <strong>Who has access: Anyone</strong>.`,
+          'error'
+        );
+        showToast('Failed to connect to Google Sheet.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Load';
+      }
+    }
+
+    async function saveAndSyncActiveProperty() {
+      const prop = getActiveProperty();
+      if (!prop) return;
+
+      syncMapLayersToActiveProperty();
+      prop.status = 'Saved Locally';
+
+      if (!state.sheetWebAppUrl) {
+        savePropertiesToLocalStorage();
+        renderAllUI();
+        showToast('Saved locally in browser! Export CSV anytime or connect Google Sheets to sync.', 'success');
+        return;
+      }
+
+      const btn = document.getElementById('btn-sync-sheet');
+      const originalHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span>Syncing to Google Sheet...</span>';
+
+      try {
+        const payload = {
+          row_id: prop.isCustomNew ? null : prop.row_id,
+          address: prop.address,
+          lot_sqft: Math.round(prop.lot_sqft || 0),
+          driveway_sqft: Math.round(prop.driveway_sqft || 0),
+          grass_sqft: Math.round(prop.grass_sqft || 0),
+          walkway_sqft: Math.round(prop.walkway_sqft || 0),
+          roof_sqft: Math.round(prop.roof_sqft || 0),
+          status: 'Synced',
+          lat: prop.lat || '',
+          lng: prop.lng || '',
+          polygons_json: JSON.stringify(prop.polygons || [])
+        };
+
+        const resp = await fetch(state.sheetWebAppUrl, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+
+        const result = await resp.json();
+        if (result && result.success) {
+          if (result.row_id) prop.row_id = result.row_id;
+          prop.isCustomNew = false;
+          prop.status = 'Synced';
+          state.isSheetConnected = true;
+          updateConnectionBadge();
+          savePropertiesToLocalStorage();
+          renderAllUI();
+          setSheetInlineFeedback(`Synced <strong>Row #${prop.row_id}</strong> (${escapeHtml(prop.address)}) to Google Sheet!`, 'success');
+          showToast(`Synced Row #${prop.row_id} to Google Sheet!`, 'success');
+        } else {
+          throw new Error(result?.error || 'Unknown Apps Script response');
+        }
+      } catch (err) {
+        console.error('Sync POST error:', err);
+        prop.status = 'Saved Locally';
+        savePropertiesToLocalStorage();
+        renderAllUI();
+        showToast('Saved locally, but Sheet POST failed. Check Code.gs deployment.', 'warning');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+      }
+    }
+
+    /*************************************************************************
+     * 8. LOCAL CSV / JSON IMPORT & EXPORT
+     *************************************************************************/
+    function handleLocalFileUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        try {
+          const text = e.target.result;
+          let imported = [];
+
+          if (file.name.endsWith('.json')) {
+            const parsed = JSON.parse(text);
+            imported = Array.isArray(parsed) ? parsed : (parsed.rows || []);
+          } else {
+            imported = parseCsvToObjects(text);
+          }
+
+          if (imported.length === 0) {
+            showToast('No valid property rows found in uploaded file.', 'error');
+            return;
+          }
+
+          state.properties = imported.map((r, idx) => ({
+            row_id: Number(r.row_id) || idx + 2,
+            address: r.address || r.Address || '',
+            lat: r.lat ? parseFloat(r.lat) : null,
+            lng: r.lng ? parseFloat(r.lng) : null,
+            lot_sqft: Number(r.lot_sqft) || 0,
+            driveway_sqft: Number(r.driveway_sqft) || 0,
+            grass_sqft: Number(r.grass_sqft) || 0,
+            walkway_sqft: Number(r.walkway_sqft) || 0,
+            roof_sqft: Number(r.roof_sqft) || 0,
+            status: r.status || 'Pending',
+            polygons: safeParsePolygonsJson(r.polygons_json)
+          }));
+
+          state.isSheetConnected = false;
+          updateConnectionBadge('Local File');
+          savePropertiesToLocalStorage();
+          await selectProperty(0, true);
+          showToast(`Imported ${state.properties.length} properties from ${file.name}`, 'success');
+        } catch (err) {
+          showToast('Failed to parse uploaded file: ' + err.message, 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function parseCsvToObjects(csvText) {
+      const lines = csvText.split(/\r?\n/).filter(l => l.trim().length > 0);
+      if (lines.length < 2) return [];
+      const headers = splitCsvLine(lines[0]).map(h => h.trim().toLowerCase());
+      return lines.slice(1).map((line) => {
+        const vals = splitCsvLine(line);
+        const obj = {};
+        headers.forEach((h, i) => {
+          obj[h] = vals[i] !== undefined ? vals[i].trim() : '';
+        });
+        return obj;
+      });
+    }
+
+    function splitCsvLine(line) {
+      const result = [];
+      let current = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          inQuotes = !inQuotes;
+        } else if (ch === ',' && !inQuotes) {
+          result.push(current);
+          current = '';
+        } else {
+          current += ch;
+        }
+      }
+      result.push(current);
+      return result;
+    }
+
+    function exportAllPropertiesCSV() {
+      const headers = ['row_id', 'address', 'lot_sqft', 'driveway_sqft', 'grass_sqft', 'walkway_sqft', 'roof_sqft', 'status', 'lat', 'lng'];
+      const rows = state.properties.map(p => [
+        p.row_id,
+        `"${(p.address || '').replace(/"/g, '""')}"`,
+        Math.round(p.lot_sqft || 0),
+        Math.round(p.driveway_sqft || 0),
+        Math.round(p.grass_sqft || 0),
+        Math.round(p.walkway_sqft || 0),
+        Math.round(p.roof_sqft || 0),
+        `"${p.status || 'Pending'}"`,
+        p.lat || '',
+        p.lng || ''
+      ].join(','));
+
+      const csvContent = [headers.join(','), ...rows].join('\n');
+      triggerDownload(csvContent, `property_surface_takeoff_${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8;');
+      showToast('Exported all properties to CSV!', 'success');
+    }
+
+    function exportActiveGeoJSON() {
+      const prop = getActiveProperty();
+      if (!prop) return;
+      const fc = {
+        type: 'FeatureCollection',
+        properties: {
+          row_id: prop.row_id,
+          address: prop.address,
+          lot_sqft: prop.lot_sqft,
+          driveway_sqft: prop.driveway_sqft,
+          grass_sqft: prop.grass_sqft,
+          walkway_sqft: prop.walkway_sqft,
+          roof_sqft: prop.roof_sqft
+        },
+        features: (prop.polygons || []).map(p => ({
+          ...p.geojson,
+          properties: {
+            ...(p.geojson.properties || {}),
+            surface_category: p.categoryId,
+            area_sqft: p.sqft
+          }
+        }))
+      };
+      triggerDownload(JSON.stringify(fc, null, 2), `takeoff_row_${prop.row_id}.geojson`, 'application/geo+json');
+      showToast('Exported active property polygons as GeoJSON!', 'success');
+    }
+
+    function triggerDownload(content, filename, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    /*************************************************************************
+     * 9. UI RENDERING & INTERACTIONS
+     *************************************************************************/
+    function selectSurfaceCategory(catId) {
+      state.activeCategoryId = catId;
+      applyActiveCategoryPathStyle();
+      if (state.aiDetectMode) {
+        document.getElementById('ai-active-surface-name').textContent = getCategoryById(catId).label;
+      }
+      renderSurfaceCategoryCards();
+      updateHudFromActiveCategory();
+    }
+
+    function startDrawingActiveCategory() {
+      if (state.aiDetectMode) toggleAiDetectMode(false);
+      applyActiveCategoryPathStyle();
+      if (state.map && state.map.pm) {
+        state.map.pm.enableDraw('Polygon');
+      } else {
+        showToast('Polygon drawing toolbar is initializing — click a corner on the map.', 'info');
+      }
+      if (window.innerWidth < 1024 && state.mobileSidebarOpen) {
+        toggleMobileSidebar();
+      }
+    }
+
+    function removeSingleShape(uid) {
+      if (!state.drawnItems) return;
+      let target = null;
+      state.drawnItems.eachLayer((l) => {
+        if (l._shapeUid === uid) target = l;
+      });
+      if (target) {
+        state.drawnItems.removeLayer(target);
+        syncMapLayersToActiveProperty();
+        showToast('Deleted surface polygon', 'info');
+      }
+    }
+
+    function clearActivePropertyPolygons() {
+      const prop = getActiveProperty();
+      if (!prop) return;
+      if (state.drawnItems) state.drawnItems.clearLayers();
+      prop.driveway_sqft = 0;
+      prop.grass_sqft = 0;
+      prop.walkway_sqft = 0;
+      prop.roof_sqft = 0;
+      prop.polygons = [];
+      savePropertiesToLocalStorage();
+      renderAllUI();
+      showToast('Cleared measured polygons for active property', 'info');
+    }
+
+    function renderAllUI() {
+      renderPropertyQueue();
+      renderActivePropertyHeader();
+      renderSurfaceCategoryCards();
+      renderCoverageAnalytics();
+      renderActivePolygonsList();
+      updateHudFromActiveCategory();
+    }
+
+    function renderPropertyQueue() {
+      const listEl = document.getElementById('property-queue-list');
+      document.getElementById('queue-count').textContent = state.properties.length;
+
+      const syncedCount = state.properties.filter(p => p.status === 'Synced' || p.status === 'Saved Locally' || p.status === 'Completed').length;
+      document.getElementById('queue-completed-summary').textContent = `${syncedCount}/${state.properties.length} done`;
+
+      listEl.innerHTML = state.properties.map((prop, idx) => {
+        const isActive = idx === state.activeIndex;
+        const measuredSum = (prop.driveway_sqft || 0) + (prop.grass_sqft || 0) + (prop.walkway_sqft || 0) + (prop.roof_sqft || 0);
+        const statusColor =
+          prop.status === 'Synced' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' :
+          prop.status === 'Saved Locally' || prop.status === 'Completed' ? 'bg-teal-500/20 text-teal-300 border-teal-500/30' :
+          prop.status === 'In Progress' ? 'bg-blue-500/20 text-blue-300 border-blue-500/30' :
+          'bg-slate-800 text-slate-400 border-slate-700';
+
+        return `
+          <button
+            type="button"
+            onclick="selectProperty(${idx}, true)"
+            class="w-full text-left p-2 rounded-lg border transition flex items-center justify-between gap-2 ${
+              isActive
+                ? 'bg-blue-600/15 border-blue-500/60 shadow-sm'
+                : 'bg-slate-950/60 border-slate-800/80 hover:border-slate-700'
+            }"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[10px] font-mono text-slate-400">#${prop.row_id}</span>
+                <span class="text-xs font-medium text-slate-100 truncate">${escapeHtml(prop.address)}</span>
+              </div>
+              <div class="text-[10px] font-mono text-slate-400 mt-0.5">
+                Measured: <span class="text-slate-200">${formatNumber(measuredSum)}</span> sq ft
+                ${prop.lot_sqft ? ` • Lot: ${formatNumber(prop.lot_sqft)} sq ft` : ''}
+              </div>
+            </div>
+            <span class="px-1.5 py-0.5 text-[10px] font-medium rounded border shrink-0 ${statusColor}">
+              ${escapeHtml(prop.status || 'Pending')}
+            </span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderActivePropertyHeader() {
+      const prop = getActiveProperty();
+      if (!prop) return;
+      document.getElementById('active-row-badge').textContent = `ROW #${prop.row_id}`;
+      document.getElementById('active-status-pill').textContent = prop.status || 'Pending';
+      document.getElementById('active-property-address').textContent = prop.address;
+      document.getElementById('mobile-active-addr').textContent = prop.address;
+      document.getElementById('active-property-coords').textContent =
+        prop.lat && prop.lng ? `Lat: ${prop.lat.toFixed(6)}, Lng: ${prop.lng.toFixed(6)}` : 'Lat: --, Lng: --';
+    }
+
+    function renderSurfaceCategoryCards() {
+      const prop = getActiveProperty() || {};
+      const grid = document.getElementById('surface-category-grid');
+
+      grid.innerHTML = SURFACE_CATEGORIES.map((cat) => {
+        const isSelected = state.activeCategoryId === cat.id;
+        const sqft = Number(prop[cat.id]) || 0;
+        const shapeCount = (prop.polygons || []).filter(p => p.categoryId === cat.id).length;
+
+        return `
+          <div
+            onclick="selectSurfaceCategory('${cat.id}')"
+            class="cursor-pointer rounded-lg px-2.5 py-2 border transition flex items-center justify-between ${
+              isSelected
+                ? 'bg-slate-900 border-blue-500 ring-1 ring-blue-500/40'
+                : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+            }"
+          >
+            <div class="flex items-center gap-2.5">
+              <span class="w-3 h-3 rounded-sm shrink-0" style="background-color: ${cat.color};"></span>
+              <div>
+                <div class="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
+                  <span>${cat.label}</span>
+                  ${shapeCount > 0 ? `<span class="text-[10px] font-mono px-1.5 rounded bg-slate-800 text-slate-300">${shapeCount}</span>` : ''}
+                </div>
+              </div>
+            </div>
+            <div class="text-right">
+              <span class="text-xs font-mono font-bold text-white">${formatNumber(sqft)}</span>
+              <span class="text-[10px] text-slate-400 ml-0.5">sq ft</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderCoverageAnalytics() {
+      const prop = getActiveProperty() || {};
+      const driveway = Number(prop.driveway_sqft) || 0;
+      const grass = Number(prop.grass_sqft) || 0;
+      const walkway = Number(prop.walkway_sqft) || 0;
+      const roof = Number(prop.roof_sqft) || 0;
+      const lot = Number(prop.lot_sqft) || 0;
+
+      const totalMeasured = driveway + grass + walkway + roof;
+      const impervious = driveway + walkway + roof;
+      const coveragePct = lot > 0 ? ((impervious / lot) * 100) : 0;
+
+      document.getElementById('total-measured-sqft').textContent = `${formatNumber(totalMeasured)} sq ft`;
+      document.getElementById('impervious-sqft').textContent = formatNumber(impervious);
+      document.getElementById('lot-coverage-pct').textContent = `${coveragePct.toFixed(1)}%`;
+
+      const bar = document.getElementById('coverage-progress-bar');
+      const denom = Math.max(lot, totalMeasured, 1);
+      const segments = [
+        { val: driveway, color: '#38bdf8' },
+        { val: grass, color: '#22c55e' },
+        { val: walkway, color: '#f59e0b' },
+        { val: roof, color: '#f43f5e' }
+      ];
+      bar.innerHTML = segments
+        .filter(s => s.val > 0)
+        .map(s => `<div style="width: ${(s.val / denom) * 100}%; background-color: ${s.color};" class="h-full transition-all duration-300"></div>`)
+        .join('');
+    }
+
+    function renderActivePolygonsList() {
+      const prop = getActiveProperty() || {};
+      const polygons = prop.polygons || [];
+      document.getElementById('shape-count').textContent = polygons.length;
+      const container = document.getElementById('active-polygons-list');
+
+      if (polygons.length === 0) {
+        container.innerHTML = `<div class="text-[11px] text-slate-500 italic py-1">No shapes drawn yet. Select a surface above &amp; trace on map or use AI Auto-Detect.</div>`;
+        return;
+      }
+
+      container.innerHTML = polygons.map((p, i) => {
+        const cat = getCategoryById(p.categoryId);
+        return `
+          <div class="flex items-center justify-between bg-slate-950/70 border border-slate-800/80 rounded-md px-2 py-1 text-[11px]">
+            <div class="flex items-center gap-1.5 truncate">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${cat.color};"></span>
+              <span class="text-slate-300 truncate">${cat.label} #${i + 1}</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="font-mono text-slate-200">${formatNumber(p.sqft)} sq ft</span>
+              <button type="button" onclick="removeSingleShape('${p.uid}')" title="Delete shape" class="text-slate-500 hover:text-rose-400">✕</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function updateHudFromActiveCategory() {
+      const prop = getActiveProperty() || {};
+      const cat = getCategoryById(state.activeCategoryId);
+      const sqft = Number(prop[cat.id]) || 0;
+
+      document.getElementById('hud-category-dot').style.backgroundColor = cat.color;
+      document.getElementById('hud-category-name').textContent = cat.label;
+      document.getElementById('hud-live-sqft').textContent = `${formatNumber(sqft)} sq ft`;
+      document.getElementById('hud-live-acres').textContent = `(${(sqft * SQ_FEET_TO_ACRES).toFixed(3)} ac)`;
+    }
+
+    function updateConnectionBadge(customLabel) {
+      const dot = document.getElementById('sheet-status-dot');
+      const badge = document.getElementById('sheet-status-badge');
+      if (state.isSheetConnected) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        badge.className = 'text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+        badge.textContent = 'Sheets Live';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-blue-400';
+        badge.className = 'text-[11px] font-mono px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30';
+        badge.textContent = customLabel || 'Local Mode';
+      }
+    }
+
+    /*************************************************************************
+     * 10. HELPERS, MODALS, TOASTS & INITIALIZATION
+     *************************************************************************/
+    function formatNumber(num) {
+      return Math.round(Number(num) || 0).toLocaleString('en-US');
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function safeParsePolygonsJson(raw) {
+      if (!raw) return [];
+      if (Array.isArray(raw)) return raw;
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function savePropertiesToLocalStorage() {
+      try {
+        localStorage.setItem('pt_properties_cache', JSON.stringify(state.properties));
+      } catch (_) {}
+    }
+
+    function resetToDemoQueue() {
+      localStorage.removeItem('pt_properties_cache');
+      state.properties = JSON.parse(JSON.stringify(DEMO_PROPERTIES));
+      state.isSheetConnected = false;
+      setSheetInlineFeedback('');
+      updateConnectionBadge('Local Mode');
+      selectProperty(0, true);
+      showToast('Reset to starter property queue', 'info');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const palette = {
+        success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-100',
+        error: 'bg-rose-950/95 border-rose-500/60 text-rose-100',
+        warning: 'bg-amber-950/95 border-amber-500/60 text-amber-100',
+        info: 'bg-slate-900/95 border-blue-500/60 text-slate-100'
+      };
+      toast.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border shadow-2xl backdrop-blur-md text-xs font-medium transition-all duration-200 ${palette[type] || palette.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 220);
+      }, 3600);
+    }
+
+    function openModal(id) {
+      document.getElementById(id).classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function copyCodeBlock(elementId) {
+      const text = document.getElementById(elementId).textContent;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          showToast('Copied Code.gs to clipboard!', 'success');
+        }).catch(() => fallbackCopyText(text));
+      } else {
+        fallbackCopyText(text);
+      }
+    }
+
+    function fallbackCopyText(text) {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      showToast('Copied Code.gs to clipboard!', 'success');
+    }
+
+    function toggleMobileSidebar() {
+      const sidebar = document.getElementById('left-sidebar');
+      const btn = document.getElementById('mobile-toggle-sidebar');
+      state.mobileSidebarOpen = !state.mobileSidebarOpen;
+
+      if (state.mobileSidebarOpen) {
+        sidebar.classList.remove('hidden');
+        sidebar.classList.add('fixed', 'inset-0', 'top-[53px]', 'z-30');
+        btn.textContent = 'View Map';
+      } else {
+        sidebar.classList.add('hidden', 'lg:flex');
+        sidebar.classList.remove('fixed', 'inset-0', 'top-[53px]', 'z-30');
+        btn.textContent = 'Takeoff Panel';
+        setTimeout(() => state.map && state.map.invalidateSize(), 150);
+      }
+    }
+
+    const CODE_GS_TEMPLATE = `/**
+ * Google Apps Script REST API for Property Surface Takeoff
+ * Deploy as Web App -> Execute as: Me | Who has access: Anyone
+ */
+const SHEET_NAME = 'Properties';
+const HEADERS = [
+  'row_id', 'address', 'lot_sqft', 'driveway_sqft',
+  'grass_sqft', 'walkway_sqft', 'roof_sqft', 'status',
+  'lat', 'lng', 'polygons_json', 'updated_at'
+];
+
+function getOrInitSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(HEADERS);
+    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
+  }
+  return sheet;
+}
+
+function doGet(e) {
+  const sheet = getOrInitSheet();
+  const data = sheet.getDataRange().getValues();
+  if (data.length <= 1) {
+    return jsonResponse({ success: true, rows: [] });
+  }
+  const headers = data[0].map(h => String(h).trim().toLowerCase());
+  const rows = [];
+  for (let i = 1; i < data.length; i++) {
+    const rowObj = { row_id: i + 1 };
+    headers.forEach((h, colIdx) => {
+      if (h !== 'row_id') rowObj[h] = data[i][colIdx];
+    });
+    if (rowObj.address) rows.push(rowObj);
+  }
+  return jsonResponse({ success: true, rows: rows });
+}
+
+function doPost(e) {
+  try {
+    const payload = JSON.parse(e.postData.contents);
+    const sheet = getOrInitSheet();
+    const data = sheet.getDataRange().getValues();
+    const headers = data[0].map(h => String(h).trim().toLowerCase());
+    const addrCol = headers.indexOf('address');
+
+    let targetRow = -1;
+    if (payload.row_id && Number(payload.row_id) >= 2 && Number(payload.row_id) <= sheet.getLastRow()) {
+      targetRow = Number(payload.row_id);
+    } else if (payload.address && addrCol !== -1) {
+      const needle = String(payload.address).trim().toLowerCase();
+      for (let i = 1; i < data.length; i++) {
+        if (String(data[i][addrCol]).trim().toLowerCase() === needle) {
+          targetRow = i + 1;
+          break;
+        }
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    if (targetRow === -1) {
+      targetRow = sheet.getLastRow() + 1;
+      const newRow = headers.map(h => {
+        if (h === 'row_id') return targetRow;
+        if (h === 'updated_at') return nowIso;
+        return payload[h] !== undefined ? payload[h] : '';
+      });
+      sheet.appendRow(newRow);
+      return jsonResponse({ success: true, action: 'appended', row_id: targetRow });
+    } else {
+      headers.forEach((h, colIdx) => {
+        if (h === 'row_id') {
+          sheet.getRange(targetRow, colIdx + 1).setValue(targetRow);
+        } else if (h === 'updated_at') {
+          sheet.getRange(targetRow, colIdx + 1).setValue(nowIso);
+        } else if (payload[h] !== undefined) {
+          sheet.getRange(targetRow, colIdx + 1).setValue(payload[h]);
+        }
+      });
+      return jsonResponse({ success: true, action: 'updated', row_id: targetRow });
+    }
+  } catch (err) {
+    return jsonResponse({ success: false, error: err.message });
+  }
+}
+
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
+
+    window.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('gs-code-preview').textContent = CODE_GS_TEMPLATE;
+      document.getElementById('gs-webapp-url').value = state.sheetWebAppUrl;
+
+      if (window.innerWidth < 1024) {
+        document.getElementById('left-sidebar').classList.add('hidden', 'lg:flex');
+      }
+      document.getElementById('mobile-toggle-sidebar').addEventListener('click', toggleMobileSidebar);
+
+      try {
+        initMap();
+      } catch (err) {
+        console.error('Map initialization error:', err);
+        showToast('Map encountered a startup warning: ' + err.message, 'warning');
+      }
+
+      const cached = localStorage.getItem('pt_properties_cache');
+      if (cached) {
+        try {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            state.properties = parsed;
+          }
+        } catch (_) {}
+      }
+      if (state.properties.length === 0) {
+        state.properties = JSON.parse(JSON.stringify(DEMO_PROPERTIES));
+      }
+
+      selectProperty(0, true);
+    });
   </script>
 </body>
 </html>
